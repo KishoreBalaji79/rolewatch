@@ -92,6 +92,8 @@ export function workspace() {
       f.jobs.forEach((j) => {
         j.draft = tailor(p.master, j)
       })
+    f.lastFailure = Number(feedStore().getProperty('lastFailure')) || 0
+    f.version = p.v
     return { email, p, f, active: scheduled() }
   })
 }
@@ -159,7 +161,7 @@ function fetchGroup(group) {
     return [...fetchGroup(group.slice(0, n)), ...fetchGroup(group.slice(n))]
   }
 }
-export function scan() {
+export function scan(trigger = 'Hourly') {
   const store = feedStore()
   const mayRun = guarded(() => {
     if (+store.getProperty('lease') > Date.now() || +store.getProperty('last') > Date.now() - 120000)
@@ -188,7 +190,10 @@ export function scan() {
       const previous = feed(),
         p = profile()
       const fallback = previous.jobs.filter(
-        (j) => failed.includes(j.company) && (j.lastSeen || previous.checked) > Date.now() - 48 * 36e5,
+        (j) =>
+          failed.includes(j.company) &&
+          (j.lastSeen || previous.checked) > Date.now() - 48 * 36e5 &&
+          (!j.published || j.published >= Date.now() - 30 * 864e5),
       )
       const jobs = orderJobs([...available, ...fallback], 225)
       const previousById = new Map(previous.jobs.map((x) => [x.id, x]))
@@ -208,7 +213,14 @@ export function scan() {
         total: sources.length,
         ok,
         history: [
-          { checked, ok, total: sources.length, count: jobs.length, elapsed: checked - started },
+          {
+            checked,
+            ok,
+            trigger,
+            total: sources.length,
+            count: jobs.length,
+            elapsed: checked - started,
+          },
           ...(previous.history || []),
         ].slice(0, 12),
       }
@@ -223,15 +235,19 @@ export function scan() {
         }
       }
       store.setProperty('last', String(data.checked))
+      store.deleteProperty('lastFailure')
       return { boards: data.ok, jobs: data.jobs.length, failed }
     })
     console.log(JSON.stringify(result))
     return result
+  } catch (error) {
+    store.setProperty('lastFailure', String(Date.now()))
+    throw error
   } finally {
     store.deleteProperty('lease')
   }
 }
 export function refresh() {
   owner()
-  return scan()
+  return scan('Manual')
 }

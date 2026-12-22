@@ -128,18 +128,19 @@ export function outreach(j, master, overlap) {
     j.url +
     '\n\nThank you,\n' +
     name
-  const note =
-    'Hi ' +
-    to +
-    ', I’m interested in the ' +
-    j.title +
-    ' role at ' +
-    j.company +
-    '. ' +
-    intro +
-    'Could you point me to the right person to ask about ' +
-    topic +
-    '?'
+  const greeting = 'Hi ' + to + ', '
+  const role = 'I’m interested in the ' + j.title + ' role at ' + j.company + '. '
+  const question = 'Who would be best to ask about ' + topic + '?'
+  const note = [
+    greeting + role + intro + question,
+    greeting + role + question,
+    greeting + 'Who is recruiting for ' + j.title + ' at ' + j.company + '?',
+    greeting +
+      'I’m interested in the engineering team at ' +
+      j.company +
+      '. Could you point me to the recruiter?',
+    'Hi there, I’m interested in joining your engineering team. Could you point me to the recruiter for this opening?',
+  ].find((value) => value.length <= 200)
   const keywords = j.company + ' ' + (c.person || 'technical recruiter')
   const teamSearch =
     'https://www.linkedin.com/search/results/people/?keywords=' +

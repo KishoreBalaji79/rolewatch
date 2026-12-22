@@ -126,7 +126,13 @@ export function postingKey(url) {
     .split(/[?#]/)[0]
     .replace(/\/(?:application\/?)?$/, '')
     .toLowerCase()
-  const specific = url.match(/[?&](?:gh_jid|job_id|id)=([^&]+)/i)?.[1]
+  const specific = String(url || '').match(/[?&](?:gh_jid|job_id|jobId|id|requisitionId)=([^&#]+)/i)?.[1]
+  const greenhouse = base.match(
+    /^https:\/\/(?:job-)?boards(?:\.eu)?\.greenhouse\.io\/[^/]+\/jobs\/(\d+)$/,
+  )
+  if (greenhouse) return 'greenhouse:' + greenhouse[1]
+  // Some employer sites link the same Greenhouse job through their branded career page.
+  if (/^\d+$/.test(specific) && /[?&]gh_jid=/i.test(url)) return 'greenhouse:' + specific
   return base + (specific ? '#' + specific : '')
 }
 export function fromAlert(input, jobs) {

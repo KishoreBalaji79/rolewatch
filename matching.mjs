@@ -47,7 +47,18 @@ const us =
 const state =
   /,\s*(?:AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY|DC)\b/
 export function isUS(s) {
-  return us.test(s) || state.test(s) || /^(?:NY|MA|WA|SF)(?:$|[ ,])/i.test(s)
+  return String(s || '')
+    .split(/\s*(?:;|\||·|\/)\s*/)
+    .some((part) => {
+      if (
+        /\b(?:Canada|Toronto|Montr[eé]al|Ottawa|Calgary|United Kingdom|England|Australia|Mexico|Costa Rica|India|Ireland|Germany|Singapore|Ontario|British Columbia|UK)\b/i.test(
+          part,
+        ) &&
+        !/\b(?:United States|USA|US|New Mexico|New England)\b/i.test(part)
+      )
+        return false
+      return us.test(part) || state.test(part) || /^(?:NY|MA|WA|SF)(?:$|[ ,])/i.test(part)
+    })
 }
 export function category(t) {
   if (
@@ -59,9 +70,9 @@ export function category(t) {
   if (/full[ -]?stack/i.test(t)) return 'Full-stack'
   if (/front[ -]?end|web (?:developer|engineer)|ui (?:developer|engineer)|react developer/i.test(t))
     return 'Frontend'
-  if (/full[ -]?stack|product engineer/i.test(t)) return 'Full-stack'
+  if (/product engineer/i.test(t) && !/product engineering/i.test(t)) return 'Software'
   if (
-    /software (?:development )?(?:developer|engineer)|back[ -]?end (?:developer|engineer)|java developer|web application developer|application developer|software development eng|\bswe\b/i.test(
+    /software (?:development )?(?:developer|engineer)\b|back[ -]?end (?:developer|engineer)|java developer|web application developer|application developer|software development eng|\bswe\b/i.test(
       t,
     )
   )
@@ -87,15 +98,25 @@ export function normalize(raw, src, now = Date.now()) {
   const published = Date.parse(a ? raw.publishedAt : raw.first_published)
   if (published > now + 3e5 || published < now - 30 * 864e5) return null
   const text = clean(raw.descriptionPlain || raw.content || raw.descriptionHtml)
-  const remote =
-    raw.isRemote || raw.workplaceType === 'Remote' || /\bremote\b/i.test(location + ' ' + title)
-  const mode = remote
-    ? 'Remote'
-    : /hybrid/i.test(location + ' ' + text) || raw.workplaceType === 'Hybrid'
+  const scope = location + ' ' + title
+  // Prefer employer-supplied workplace type over generic remote and benefits text.
+  const mode = /^(?:on[- ]?site|in[- ]?office)$/i.test(raw.workplaceType)
+    ? 'On-site'
+    : /^hybrid$/i.test(raw.workplaceType)
       ? 'Hybrid'
-      : raw.workplaceType === 'OnSite'
-        ? 'On-site'
-        : 'Unspecified'
+      : /^remote$/i.test(raw.workplaceType)
+        ? 'Remote'
+        : /\bhybrid\b/i.test(scope)
+          ? 'Hybrid'
+          : /\b(?:non[- ]?remote|not remote|on[- ]?site|in[- ]?office)\b/i.test(scope)
+            ? 'On-site'
+            : raw.isRemote || /\bremote\b/i.test(scope)
+              ? 'Remote'
+              : /\bhybrid (?:work|position|role|schedule|model|environment)|(?:work|role|position) (?:is )?(?:a )?hybrid\b/i.test(
+                    text,
+                  )
+                ? 'Hybrid'
+                : 'Unspecified'
   const money =
     raw.compensation?.compensationTierSummary ||
     text.match(/\$[\d,]{4,}(?:\.\d+)?\s*(?:-|–|—|to)\s*\$[\d,]{4,}/i)?.[0]
@@ -160,11 +181,46 @@ export function matched(job, resume) {
   return job.skills.filter((t) => profile.has(t))
 }
 const bullet = /^\s*[-•▪–*]\s*/
+const sectionTitle =
+  /^(?:(?:professional|technical|work|relevant|other|additional|academic|personal|selected|core) )?(?:experience|education|skills|projects|employment|work history|certifications|achievements|leadership|languages|awards|activities|interests|competencies|training|publications|qualifications|volunteering|coursework)\b\s*:?/i
+const summaryTitle = /^(?:(?:profile|professional|career) )?summary(?:\s*:.*)?$/i
+function removeSummary(text) {
+  const lines = text.split('\n')
+  const at = lines.findIndex((line) => summaryTitle.test(line.trim()))
+  if (at < 0) return text
+  let end = at + 1
+  while (end < lines.length) {
+    const line = lines[end].trim()
+    if (
+      !line ||
+      sectionTitle.test(line) ||
+      /^[A-Z &/]{3,60}:?$/.test(line) ||
+      bullet.test(line) ||
+      /\b(?:19|20)\d\d\b\s*[-–—]/.test(line)
+    )
+      break
+    end++
+  }
+  lines.splice(at, end - at)
+  return lines.join('\n').replace(/\n{3,}/g, '\n\n')
+}
+function focusPattern(phrase) {
+  return new RegExp('(?:^|[^a-z0-9_])' + esc(phrase) + '(?=$|[^a-z0-9_])', 'i')
+}
+function skillPhrase(values) {
+  if (values.length <= 1) return values.join('')
+  return values.slice(0, -1).join(', ') + ' and ' + values.at(-1)
+}
 export function tailor(resume, job, focus = '', short = false) {
   if (!resume.trim()) return ''
   const common = matched(job, resume)
+  const priorities = focus
+    .split(/,|\s+and\s+/i)
+    .map((x) => x.trim())
+    .filter(Boolean)
+    .map(focusPattern)
   const rank = (s) =>
-    (focus && s.toLowerCase().includes(focus.toLowerCase()) ? 100 : 0) +
+    priorities.filter((re) => re.test(s)).length * 100 +
     skills(s).filter((t) => common.includes(t)).length
   const rows = resume.trim().split(/\r?\n/)
   const out = []
@@ -217,27 +273,81 @@ export function edit(text, job, request, master) {
     /^(?:please )?(?:replace|change)\s+["“]?(.+?)["”]?\s+(?:with|to)\s+["“]?(.+?)["”]?$/i,
   )
   const focus = s.match(
-    /(?:emphasize|prioritize|highlight|focus on|lead with|move)\s+(.+?)(?:\s+(?:to the top|first|more))?[.!]?$/i,
+    /\b(?:emphasize|prioritize|highlight|focus on|lead with|move)\s+(.+?)(?:\s+(?:to the top|first|more))?[.!]?$/i,
   )
   let result = text,
     reply = ''
-  if (swap) result = text.replace(new RegExp(esc(swap[1]), 'gi'), () => swap[2])
-  else if (/^(?:reset|start over|regenerate)/i.test(s)) result = tailor(master, job)
+  if (swap) {
+    const term = swap[1]
+    const prefix = /^\w/.test(term) ? '(^|[^\\w])' : '()'
+    const suffix = /\w$/.test(term) ? '(?=$|[^\\w])' : ''
+    result = text.replace(new RegExp(prefix + esc(term) + suffix, 'gi'), (_, left) => left + swap[2])
+  } else if (
+    /^(?:please )?(?:add|write|rewrite|draft|tailor|update|create|make)(?: me)? (?:a |an |the |my )?(?:(?:new|short|targeted|professional|brief|career|resume|résumé|custom|tailored) )*summary\b/i.test(
+      s,
+    )
+  ) {
+    const overlap = matched(job, master).filter((t) => skills(text).includes(t))
+    if (!overlap.length)
+      reply =
+        'I couldn’t verify shared technologies in the draft and master résumé. Add a confirmed example first.'
+    else {
+      const clean = removeSummary(text)
+      const rows = clean.split('\n')
+      const existing = rows.findIndex((line) => /^Relevant skills:/i.test(line))
+      if (existing >= 0) rows.splice(existing, 1)
+      let at = rows.findIndex((row, i) => i > 0 && (sectionTitle.test(row.trim()) || !row.trim()))
+      if (at < 0) at = Math.min(2, rows.length)
+      rows.splice(
+        at,
+        0,
+        '',
+        'PROFESSIONAL SUMMARY',
+        'Experienced with ' +
+          skillPhrase(overlap.slice(0, 4)) +
+          '. Interested in the ' +
+          job.title +
+          ' role at ' +
+          job.company +
+          '.',
+        '',
+      )
+      result = rows
+        .join('\n')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim()
+      reply =
+        'I drafted a short summary from skills in your master résumé and the posting. Check that the wording fits your experience.'
+    }
+  } else if (
+    /\b(?:strongest|best|most relevant|top)\s+(?:bullets?|examples?|points?|achievements?)\b/i.test(s)
+  ) {
+    const shared = matched(job, text)
+    const rows = text
+      .split('\n')
+      .filter((row) => bullet.test(row))
+      .map((row) => ({ row, hits: skills(row).filter((t) => shared.includes(t)).length }))
+      .filter((x) => x.hits)
+      .sort((a, b) => b.hits - a.hits)
+      .slice(0, 3)
+    reply = rows.length
+      ? 'The strongest keyword matches in this draft are\n' + rows.map((x) => x.row).join('\n')
+      : 'No bullet contains one of the posting’s recognized skills. Add a specific example you can verify.'
+  } else if (/^(?:reset|start over|regenerate)/i.test(s)) result = tailor(master, job)
   else if (/shorter|shorten|concise|one page|trim|condense/.test(lower))
     result = tailor(text, job, '', true)
   else if (focus) {
-    if (!text.toLowerCase().includes(focus[1].toLowerCase()))
+    if (!focus[1].split(/,|\s+and\s+/i).some((x) => x.trim() && focusPattern(x.trim()).test(text)))
       reply = 'I couldn’t find that in this draft. Add a verified example in the editor first.'
     else result = tailor(text, job, focus[1])
-  } else if (/^(remove|drop|delete) /i.test(s)) {
-    let target = s.replace(/^(remove|drop|delete) (?:the )?/i, '').replace(/[.!]$/, '')
-    if (/^summary$/i.test(target))
-      result = text.replace(/^(?:professional )?summary\s*:?[^\n]*\n(?:[^\n]+\n)*/im, '')
+  } else if (/^(?:please )?(remove|drop|delete) /i.test(s)) {
+    let target = s.replace(/^(?:please )?(remove|drop|delete) (?:the |my )?/i, '').replace(/[.!]$/, '')
+    if (/^(?:professional )?summary$/i.test(target)) result = removeSummary(text)
     else if (/^relevant skills$/i.test(target)) result = text.replace(/^Relevant skills:.*\n?/im, '')
     else
       result = text
         .split('\n')
-        .filter((x) => !bullet.test(x) || !x.toLowerCase().includes(target.toLowerCase()))
+        .filter((x) => !bullet.test(x) || !focusPattern(target).test(x))
         .join('\n')
   } else if (/^(?:add|append)(?: a)? bullet[: ]+/i.test(s)) {
     const item = s.replace(/^(?:add|append)(?: a)? bullet[: ]+/i, '').trim()
@@ -254,7 +364,7 @@ export function edit(text, job, request, master) {
       '. Include only skills you have used.'
   } else
     reply =
-      'Try “Highlight React”, “Make it shorter”, “Replace X with Y”, “Remove summary”, “Compare skills” or “Reset”. You can edit any line directly.'
+      'Try “Highlight React”, “Make it shorter”, “Replace X with Y”, “Remove summary”, “Draft a summary”, “Best bullets”, “Compare skills” or “Reset”. You can edit any line directly.'
   return {
     result,
     reply:

@@ -1143,3 +1143,72 @@ textarea::placeholder {
     flex: 1;
   }
 }
+.bubble {
+  white-space: pre-wrap;
+}
+.checkpoint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 18px;
+  gap: 10px;
+  background: #f1faf6;
+  border-bottom: 1px solid #dce5e3;
+}
+.checkpoint .link {
+  white-space: normal;
+  font-size: 14px;
+  text-align: left;
+}
+a[aria-disabled='true'] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.history div {
+  flex-wrap: wrap;
+}
+@media (max-width: 820px) {
+  .options {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .options label {
+    flex: none;
+  }
+  .body {
+    overflow-wrap: anywhere;
+  }
+  .paper .line h3 {
+    overflow-wrap: anywhere;
+  }
+  .outreach {
+    padding: 14px;
+  }
+  .detail.open .body {
+    padding-bottom: max(70px, env(safe-area-inset-bottom));
+  }
+}
+@media (max-width: 390px) {
+  nav button {
+    font-size: 14px;
+    padding: 8px 5px;
+  }
+  .search {
+    min-width: 145px;
+  }
+  .detailTop {
+    gap: 4px;
+  }
+  .detailTop button {
+    padding: 9px;
+  }
+  .sheethead {
+    gap: 6px;
+  }
+  .brand {
+    gap: 5px;
+  }
+  .title .status {
+    font-size: 12px;
+  }
+}

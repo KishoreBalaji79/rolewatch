@@ -308,7 +308,7 @@ function Add({ create, close, busy, initial }) {
   )
 }
 function Editor({ j, p, r, busy, save, close }) {
-  const original = r?.draft || tailor(p.master, j)
+  const original = r?.draft || j.draft || tailor(p.master, j)
   const [text, set] = state(original),
     [question, ask] = state(''),
     [undo, remember] = state([]),
@@ -326,7 +326,7 @@ function Editor({ j, p, r, busy, save, close }) {
     }
   }
   async function send(s) {
-    if (!s.trim() || ai) return
+    if (!s.trim() || ai || busy) return
     ask('')
     chat((a) => [...a, { q: s }])
     let { result, reply } = edit(text, j, s, p.master)
@@ -390,7 +390,7 @@ function Editor({ j, p, r, busy, save, close }) {
       wide
       title="Résumé studio"
       close={() => {
-        if (text === original || confirm('Discard unsaved edits?')) close()
+        if (!busy && (text === original || confirm('Discard unsaved edits?'))) close()
       }}
     >
       <div className="studio">
@@ -400,12 +400,13 @@ function Editor({ j, p, r, busy, save, close }) {
             <div>
               <h3>{j.title}</h3>
               <small>
-                {j.company} · {text.trim().split(/\s+/).length} words
+                {j.company} · {text.trim() ? text.trim().split(/\s+/).length : 0} words
               </small>
             </div>
           </div>
           <textarea
             aria-label="Edit job résumé"
+            readOnly={ai || busy}
             value={text}
             onChange={(e) => set(e.target.value)}
             maxLength={30000}
@@ -413,7 +414,7 @@ function Editor({ j, p, r, busy, save, close }) {
           <div className="line wrap">
             <Btn
               icon={Undo2}
-              disabled={!undo.length}
+              disabled={!undo.length || ai || busy}
               onClick={() => {
                 set(undo.at(-1))
                 remember(undo.slice(0, -1))
@@ -466,6 +467,8 @@ function Editor({ j, p, r, busy, save, close }) {
               ...matched(j, p.master)
                 .slice(0, 1)
                 .map((t) => 'Highlight ' + t),
+              'Draft a summary',
+              'Best bullets',
               'Shorten it',
               'Compare skills',
               'Reset',
@@ -507,13 +510,20 @@ function Editor({ j, p, r, busy, save, close }) {
 function Tracking({ j, r, busy, close, record }) {
   const [note, set] = state(r?.notes || '')
   return (
-    <Sheet title="Application notes" close={close}>
+    <Sheet
+      title="Application notes"
+      close={() => {
+        if (!busy && (note === (r?.notes || '') || confirm('Discard unsaved notes?'))) close()
+      }}
+    >
       <div className="pad flow">
         <h3>
           {j.company} · {j.title}
         </h3>
         <textarea
           rows={8}
+          aria-label="Application notes"
+          disabled={busy}
           value={note}
           onChange={(e) => set(e.target.value)}
           placeholder="Contacts, follow-ups and next steps"
@@ -554,6 +564,11 @@ function Info({ data, close, refresh, busy }) {
           The latest US openings from Greenhouse and Ashby are ranked by their published date. Missing
           dates appear last. Temporary failures retain earlier listings for up to 48 hours.
         </p>
+        {f.lastFailure > f.checked && (
+          <p className="warning">
+            The latest check failed. Your last successful results are still available. Try another check.
+          </p>
+        )}
         {!!f.failed.length && (
           <details>
             <summary>Unavailable boards ({f.failed.length})</summary>
@@ -569,6 +584,7 @@ function Info({ data, close, refresh, busy }) {
             {f.history.map((h) => (
               <div key={h.checked}>
                 <span>
+                  {h.trigger ? h.trigger + ' · ' : ''}
                   {new Date(h.checked).toLocaleString('en-US', {
                     month: 'short',
                     day: 'numeric',
@@ -760,10 +776,26 @@ function Outreach({ j, master, common, record, r, busy }) {
         value={isMail ? message : note}
         onChange={(e) => (isMail ? type : editNote)(e.target.value)}
       />
-      {!isMail && <small>{note.length} characters · Adjust to your invitation limit.</small>}
+      {!isMail && (
+        <small>
+          {note.length} characters ·{' '}
+          {note.length > 200
+            ? 'Consider a shorter invitation.'
+            : 'Review your invitation before sending.'}
+        </small>
+      )}
+      {isMail && !!destination && !address && (
+        <small role="alert">Enter a complete email address or leave the recipient blank.</small>
+      )}
       <div className="line wrap">
         {isMail ? (
-          <a className="button primary" href={mailto} target="_blank" rel="noreferrer">
+          <a
+            className="button primary"
+            aria-disabled={!!destination && !address}
+            href={!!destination && !address ? undefined : mailto}
+            target="_blank"
+            rel="noreferrer"
+          >
             Open email draft
           </a>
         ) : (
@@ -813,12 +845,27 @@ function App() {
   const timer = ref(),
     first = ref(true),
     [incoming, inbound] = state(null)
+  const editorOpen = ref(false)
+  const pinned = ref(null)
+  const list = ref(null)
+  editorOpen.current = !!modal && modal !== 'info'
+  effect(() => {
+    if (list.current) list.current.scrollTop = 0
+  }, [tab, q, filters])
+  effect(() => {
+    if (!mobile) return
+    const escape = (e) => {
+      if (e.key === 'Escape' && !modal) open(false)
+    }
+    window.addEventListener('keydown', escape)
+    return () => window.removeEventListener('keydown', escape)
+  }, [mobile, modal])
   function openAlert(x) {
     window.google?.script?.url?.getLocation((loc) => {
       const params = loc.parameter || {}
       const row = fromAlert(params.posting, [
-        ...x.f.jobs,
         ...Object.values(x.p.records).map((v) => v.job),
+        ...x.f.jobs,
       ])
       if (!row) return
       if (row.id) {
@@ -846,7 +893,10 @@ function App() {
   async function load() {
     try {
       const x = await run('getWorkspace')
-      setData((current) => (!current || current.p.v <= x.p.v ? x : { ...current, f: x.f }))
+      if (editorOpen.current && !first.current) return
+      setData((current) =>
+        !current || (current.p.v <= x.p.v && current.f.checked <= x.f.checked) ? x : current,
+      )
       fail('')
       if (first.current) {
         setFilters(x.p.filters || {})
@@ -916,14 +966,22 @@ function App() {
     )
   const { p, f, active } = data
   const records = p.records,
-    byId = new Map(f.jobs.map((j) => [j.id, j]))
+    jobs = f.version === p.v ? f.jobs : f.jobs.map((row) => ({ ...row, draft: undefined })),
+    byId = new Map(jobs.map((j) => [j.id, j]))
   const counts = (status) => Object.values(records).filter((r) => r.status === status).length
   const nav = [
     ['Inbox', Inbox],
     ['Saved', Bookmark],
     ['Applied', CheckCircle2],
   ]
-  const inbox = f.jobs.filter((j) => !['Applied', 'Hidden'].includes(records[j.id]?.status))
+  const manualKeys = new Set(
+    Object.values(records)
+      .filter((r) => r.job.source === 'manual')
+      .map((r) => postingKey(r.job.url)),
+  )
+  const inbox = jobs.filter(
+    (j) => !['Applied', 'Hidden'].includes(records[j.id]?.status) && !manualKeys.has(postingKey(j.url)),
+  )
   const all =
     tab === 'Inbox'
       ? inbox
@@ -945,7 +1003,10 @@ function App() {
           (mode === 'All work types' || j.mode === mode) &&
           (level === 'All levels' || !j.senior) &&
           (age === 'Any date' ||
-            Date.now() - j.published < { '24 hours': 1, '7 days': 7, '14 days': 14 }[age] * 864e5))) &&
+            (age === 'Since review'
+              ? (j.firstSeen || 0) > (p.lastReviewed || 0) && !j.stale
+              : Date.now() - j.published <
+                { '24 hours': 1, '7 days': 7, '14 days': 14 }[age] * 864e5)))) &&
       q
         .toLowerCase()
         .trim()
@@ -962,7 +1023,9 @@ function App() {
     const score = (j) => j.skills.filter((x) => set.has(x)).length
     filtered.sort((a, b) => score(b) - score(a))
   }
-  const j = filtered.find((x) => x.id === selected) || filtered[0],
+  const visible = filtered.find((x) => x.id === selected) || filtered[0]
+  if (!modal) pinned.current = visible
+  const j = (modal === 'editor' || modal === 'note') && pinned.current ? pinned.current : visible,
     r = j && records[j.id]
   const common = j ? matched(j, p.master) : []
   const reset = () => {
@@ -1008,7 +1071,7 @@ function App() {
     inbound(null)
   }
   function selectStatus(status) {
-    record(j, { status, ...(status === 'Applied' ? { applied: Date.now() } : {}) }, () => open(false))
+    record(j, { status, applied: status === 'Applied' ? Date.now() : null }, () => open(false))
   }
   const filter = (key, name, values, value) => (
     <Dropdown
@@ -1067,7 +1130,11 @@ function App() {
             </h1>
             <div className="status">
               <span
-                className={active && f.checked && Date.now() - f.checked < 9e6 ? 'dot' : 'dot warn'}
+                className={
+                  active && f.checked && !(f.lastFailure > f.checked) && Date.now() - f.checked < 9e6
+                    ? 'dot'
+                    : 'dot warn'
+                }
               />
               {checking
                 ? 'Checking employer boards…'
@@ -1096,6 +1163,14 @@ function App() {
           </div>
         </div>
         {!modal && appError}
+        {!modal && f.checked > 0 && (f.lastFailure > f.checked || Date.now() - f.checked > 9e6) && (
+          <div className="review" role="status">
+            <span>Your feed is out of date. Last successful check {ago(f.checked)}.</span>
+            <button className="link" onClick={() => show('info')}>
+              Check monitor
+            </button>
+          </div>
+        )}
         {!p.reviewed && (
           <div className="review">
             <FileText />
@@ -1129,7 +1204,12 @@ function App() {
                 ['All work types', 'Remote', 'Hybrid', 'On-site', 'Unspecified'],
                 mode,
               )}
-              {filter('age', 'Date posted', ['Any date', '24 hours', '7 days', '14 days'], age)}
+              {filter(
+                'age',
+                'Date posted',
+                ['Any date', '24 hours', '7 days', '14 days', 'Since review'],
+                age,
+              )}
               {filter('level', 'Seniority', ['Early & mid', 'All levels'], level)}
               <Btn
                 icon={SlidersHorizontal}
@@ -1160,7 +1240,24 @@ function App() {
                 <small>Recently updated</small>
               )}
             </div>
-            <div className="results">
+            {tab === 'Inbox' && age === 'Since review' && (
+              <div className="checkpoint">
+                <small>
+                  {p.lastReviewed
+                    ? 'First seen since ' + new Date(p.lastReviewed).toLocaleString()
+                    : 'First time here. Showing all current matches.'}{' '}
+                  Saving a checkpoint covers the whole inbox.
+                </small>
+                <button
+                  className="link"
+                  disabled={busy || !f.checked}
+                  onClick={() => save({ ...p, lastReviewed: f.checked }, 'Inbox checkpoint saved')}
+                >
+                  Mark inbox reviewed
+                </button>
+              </div>
+            )}
+            <div className="results" ref={list}>
               {filtered.map((x) => (
                 <button
                   key={x.id}
@@ -1403,14 +1500,19 @@ function App() {
         <Add
           {...{ close, busy }}
           initial={incoming}
-          create={(job) =>
-            record(job, {}, () => {
+          create={(job) => {
+            const key = postingKey(job.url)
+            const tracked = Object.values(records).some((r) => postingKey(r.job.url) === key)
+            const existing = !tracked && jobs.find((x) => postingKey(x.url) === key)
+            const target = existing || job
+            record(target, {}, () => {
               change('Saved')
-              choose(job.id)
+              choose(target.id)
               open(true)
               close()
+              if (existing) say('Saved the existing employer listing.')
             })
-          }
+          }}
         />
       )}
       {modal === 'editor' && j && (

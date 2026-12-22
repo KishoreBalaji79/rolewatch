@@ -287,3 +287,163 @@ test('a LinkedIn profile mentioned only in a team bio is not passed off as recru
   const c = contacts('', 'Work with our recruiting tools at https://linkedin.com/in/example.')
   assert.equal(c.linkedin, undefined)
 })
+
+import { postingKey } from './sources.mjs'
+test('Greenhouse links from an alert open the same job as the branded site', () => {
+  const branded = 'https://careers.example.com/roles?gh_jid=901&src=alert'
+  assert.equal(postingKey(branded), postingKey(job.url))
+  assert.equal(fromAlert(branded, [job]).url, job.url)
+  assert.equal(
+    postingKey('https://job-boards.greenhouse.io/sample/jobs/901?gh_src=abc#top'),
+    postingKey(branded),
+  )
+  assert.notEqual(
+    postingKey('https://example.org/jobs?jobId=42'),
+    postingKey('https://example.org/jobs?jobId=43'),
+  )
+})
+test('workplace type is authoritative and an international location does not appear as US remote', () => {
+  const raw = {
+    title: 'Software Engineer',
+    location: 'Remote - Boston, MA',
+    jobUrl: 'https://jobs.ashbyhq.com/sample/post',
+    isRemote: true,
+    descriptionPlain: 'Our team uses a hybrid cloud approach.',
+  }
+  const source = sources.find((s) => s.type === 'ashby')
+  for (const [workplaceType, mode] of [
+    ['Hybrid', 'Hybrid'],
+    ['OnSite', 'On-site'],
+    ['Remote', 'Remote'],
+  ])
+    assert.equal(normalize({ ...raw, workplaceType }, source, now).mode, mode)
+  assert.equal(
+    normalize({ ...raw, isRemote: false, location: 'Boston, MA' }, source, now).mode,
+    'Unspecified',
+  )
+  for (const location of [
+    'Toronto, CA',
+    'San Jose, Costa Rica',
+    'Boston, England',
+    'London, United Kingdom',
+    'Remote - Canada',
+  ]) {
+    assert.equal(isUS(location), false, location)
+  }
+  assert.equal(isUS('Paris, France · Houston, TX'), true)
+})
+test('tracker exports omit obsolete applied dates and blocked senders', () => {
+  const exported = csv({
+    a: {
+      status: 'Saved',
+      applied: Date.parse('2026-12-20'),
+      job: {
+        ...job,
+        contacts: {
+          email: 'careers@example.org',
+          mailEvidence: 'Emails from our virtual recruiter come from careers@example.org.',
+        },
+      },
+    },
+  })
+  assert.doesNotMatch(exported, /2026-12-20|careers@/)
+})
+test('short outreach notes stay within the 200-character drafting target', () => {
+  for (const title of ['Frontend Engineer QA', 'Lead Developer '.repeat(8)]) {
+    const note = outreach(
+      { ...job, company: 'Rolewatch QA Fixture', title, contacts: { team: 'Test Platform team' } },
+      resume,
+      ['React', 'TypeScript', 'Node.js'],
+    ).note
+    assert.ok(note.length <= 200)
+    assert.match(note, /\?$/)
+    assert.match(note, /Rolewatch QA Fixture/)
+  }
+})
+test('editing Java leaves JavaScript intact and removing a summary preserves adjacent sections', () => {
+  const input =
+    'Example Name\nPROFESSIONAL SUMMARY\nI create software in Java and JavaScript.\nEXPERIENCE\nEngineer\n• Developed JavaScript tools.\n• Built Java services.\nEDUCATION\nUniversity'
+  assert.match(edit(input, job, 'Replace Java with Python', input).result, /Python and JavaScript/)
+  assert.doesNotMatch(edit(input, job, 'Replace Java with Python', input).result, /PythonScript/)
+  const body = edit(input, job, 'Remove summary', input).result
+  assert.ok(body.endsWith(input.slice(input.indexOf('EXPERIENCE'))))
+  assert.doesNotMatch(body, /I create/)
+  assert.match(edit(input, job, 'Remove Java', input).result, /JavaScript tools/)
+})
+test('summary and bullet suggestions only reuse shared skills or original bullets', () => {
+  const draft = tailor(resume, job)
+  const a = edit(draft, job, 'Draft a summary', resume)
+  assert.match(a.result, /PROFESSIONAL SUMMARY/)
+  assert.doesNotMatch(a.result, /AWS|PostgreSQL/)
+  assert.equal(a.result.split('PROFESSIONAL SUMMARY').length, 2)
+  const b = edit(a.result, job, 'Rewrite my professional summary', resume)
+  assert.equal(b.result.split('PROFESSIONAL SUMMARY').length, 2)
+  assert.match(b.result, /Prior role/)
+  const best = edit(draft, job, 'Best bullets', resume)
+  assert.match(best.reply, /Built React components/)
+  assert.equal(best.result, draft)
+  assert.equal(edit('Alex', job, 'Draft a summary', 'Alex').result, 'Alex')
+})
+test('clock preserves first seen, records scheduled scans, surfaces outages and recovers', () => {
+  const ctx = harness(),
+    store = ctx.PropertiesService.getScriptProperties()
+  ctx.installRolewatch()
+  const first = ctx.getWorkspace().f
+  assert.equal(first.history[0].trigger, 'Manual')
+  store.deleteProperty('last')
+  const original = ctx.UrlFetchApp.fetchAll
+  ctx.UrlFetchApp.fetchAll = () => {
+    throw new Error('network failure')
+  }
+  assert.throws(() => ctx.hourlyRolewatch_(), /unavailable/)
+  const offline = ctx.getWorkspace().f
+  assert.ok(offline.lastFailure >= offline.checked)
+  assert.equal(offline.jobs.length, first.jobs.length)
+  assert.equal(offline.checked, first.checked)
+  assert.equal(store.getProperty('lease'), undefined)
+  ctx.UrlFetchApp.fetchAll = original
+  ctx.hourlyRolewatch_()
+  const fresh = ctx.getWorkspace().f
+  assert.equal(fresh.lastFailure, 0)
+  assert.equal(fresh.history[0].trigger, 'Hourly')
+  assert.equal(fresh.jobs[0].firstSeen, first.jobs[0].firstSeen)
+})
+test('interrupted profile updates keep the committed version and clear orphan chunks on retry', () => {
+  const ctx = harness(),
+    data = ctx.PropertiesService.getUserProperties()
+  const initial = ctx.getWorkspace().p
+  ctx.saveWorkspace({ ...initial, master: 'Original' })
+  const saved = ctx.getWorkspace().p,
+    commit = data.setProperty
+  data.setProperty = (k, v) => {
+    if (k === 'profile') throw Error('interrupted')
+    return commit(k, v)
+  }
+  assert.throws(() => ctx.saveWorkspace({ ...saved, master: 'Incomplete' }), /interrupted/)
+  assert.equal(ctx.getWorkspace().p.master, 'Original')
+  data.setProperty = commit
+  ctx.saveWorkspace({ ...saved, master: 'Final' })
+  assert.equal(ctx.getWorkspace().p.master, 'Final')
+  assert.equal(data.getKeys().length, 2)
+})
+test('manual applications persist separately from feed and updating master keeps saved drafts', () => {
+  const ctx = harness()
+  ctx.installRolewatch()
+  const p = ctx.getWorkspace().p
+  const id = 'manual-qa-1'
+  const record = {
+    job: { ...job, id, source: 'manual' },
+    status: 'Saved',
+    notes: 'Follow up',
+    outreach: { note: 'Sample' },
+    draft: 'Hand-edited',
+  }
+  ctx.saveWorkspace({ ...p, records: { [id]: record } })
+  const second = ctx.getWorkspace().p
+  ctx.saveWorkspace({ ...second, master: resume })
+  const actual = ctx.getWorkspace().p.records[id]
+  assert.equal(actual.draft, 'Hand-edited')
+  assert.equal(actual.notes, 'Follow up')
+  assert.equal(actual.outreach.note, 'Sample')
+  assert.equal(actual.status, 'Saved')
+})

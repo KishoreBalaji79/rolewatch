@@ -1,4 +1,5 @@
 import { zipSync, strToU8 } from 'fflate'
+import { verifiedContact } from './outreach.mjs'
 const xml = (s) =>
   s
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
@@ -81,11 +82,13 @@ export function csv(records) {
     r.job.title,
     r.job.location,
     r.status,
-    r.applied ? new Date(r.applied).toISOString().slice(0, 10) : '',
+    r.status === 'Applied' && r.applied ? new Date(r.applied).toISOString().slice(0, 10) : '',
     r.job.url,
-    r.job.contacts?.person,
+    verifiedContact(r.job.contacts).person,
     r.job.contacts?.team,
-    r.outreach?.destination || r.job.contacts?.email,
+    r.outreach?.destination === r.job.contacts?.email
+      ? verifiedContact(r.job.contacts).email
+      : (r.outreach?.destination ?? verifiedContact(r.job.contacts).email),
     r.notes,
   ])
   return (
