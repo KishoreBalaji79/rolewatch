@@ -24,7 +24,10 @@ const buildOne = async (entry, options = {}) =>
     })
   ).outputFiles[0].text
 const js = await buildOne('app.jsx', {
-  define: { __PDFJS__: encode(host + 'pdf.min.mjs'), __WORKER__: encode(host + 'pdf.worker.min.mjs') },
+  define: {
+    __PDFJS__: encode(host + 'pdf.min.mjs?compat=5.7.284'),
+    __WORKER__: encode(host + 'pdf.worker.min.mjs?compat=5.7.284'),
+  },
 })
 const html =
   '<!doctype html><html lang="en"><head><meta charset="utf-8"><base target="_blank"><style>' +
@@ -57,6 +60,6 @@ const code =
 new Function(code)
 await writeFile('out/Code.private.txt', code)
 for (const name of ['pdf.min.mjs', 'pdf.worker.min.mjs'])
-  await copyFile('node_modules/pdfjs-dist/build/' + name, 'out/' + name)
+  await copyFile('node_modules/pdfjs-dist/legacy/build/' + name, 'out/' + name)
 await copyFile('node_modules/pdfjs-dist/LICENSE', 'out/PDF-LICENSE.txt')
 console.log('Prepared Google deployment under out/. Never publish the private build.')

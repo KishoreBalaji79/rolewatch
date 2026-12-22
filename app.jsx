@@ -85,6 +85,8 @@ async function importFile(file) {
     const entries = unzipSync(new Uint8Array(await file.arrayBuffer()), {
       filter: (f) => f.name === 'word/document.xml' && f.originalSize < 5e6,
     })
+    if (!entries['word/document.xml'])
+      throw Error('This Word file is missing its main document or is too large.')
     const xml = new DOMParser().parseFromString(
       strFromU8(entries['word/document.xml']),
       'application/xml',
@@ -98,21 +100,42 @@ async function importFile(file) {
       .join('\n')
   }
   if (/\.pdf$/i.test(file.name)) {
-    const pdf = await import(__PDFJS__)
-    pdf.GlobalWorkerOptions.workerSrc = __WORKER__
-    const doc = await pdf.getDocument({
-      data: new Uint8Array(await file.arrayBuffer()),
-      isEvalSupported: false,
-    }).promise
-    let out = ''
-    for (let i = 1; i <= Math.min(10, doc.numPages); i++) {
-      const page = await doc.getPage(i)
-      const { items } = await page.getTextContent()
-      for (const item of items) out += (item.str || '') + (item.hasEOL ? '\n' : ' ')
-      out += '\n'
+    let stage = 'opening the PDF reader'
+    let doc
+    try {
+      const pdf = await import(__PDFJS__)
+      pdf.GlobalWorkerOptions.workerSrc = __WORKER__
+      stage = 'reading the document'
+      doc = await pdf.getDocument({
+        data: new Uint8Array(await file.arrayBuffer()),
+        isEvalSupported: false,
+        useWorkerFetch: false,
+      }).promise
+      if (doc.numPages > 10) throw Error('Use a file with at most 10 pages.')
+      const lines = []
+      for (let i = 1; i <= doc.numPages; i++) {
+        stage = 'reading page ' + i
+        const page = await doc.getPage(i)
+        stage = 'extracting text on page ' + i
+        const { items } = await page.getTextContent()
+        let line = ''
+        for (const item of items) {
+          if (typeof item.str !== 'string') continue
+          line += item.str
+          if (item.hasEOL) {
+            lines.push(line.trim())
+            line = ''
+          }
+        }
+        if (line.trim()) lines.push(line.trim())
+        page.cleanup()
+      }
+      return lines.join('\n').trim()
+    } catch (error) {
+      throw Error('Problem ' + stage + '. ' + (error?.message || 'Try a DOCX instead.'))
+    } finally {
+      if (doc) await doc.destroy().catch(() => {})
     }
-    await doc.destroy()
-    return out.trim()
   }
   if (!/\.(txt|md)$/i.test(file.name)) throw Error('Select a PDF, DOCX, TXT or Markdown file.')
   return await file.text()

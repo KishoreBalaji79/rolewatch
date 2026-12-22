@@ -24,7 +24,7 @@ For personal configuration set `PRIVATE_PROFILE` to a local JSON file outside th
 
 1. Use a new Apps Script project under the owner's Google account. Copy the generated out/Code.private.txt into Code.gs, save and run installRolewatch. Authorize access to the owner identity, outbound public job board requests and the hourly time trigger. Verify the execution log. A repeat installation reuses the existing trigger.
 2. Deploy as a web app executing as the deploying account with access set to **Only myself**. Keep the script project private. Never use anonymous access. Verify a different Google account cannot access it.
-3. Replace the deployment marker in signin.template.html with the Google web app /exec URL to create index.html. Publish only the sign-in page and static dependencies using Pages. Copy the two PDF.js modules and their license from out to the public root when updating PDF.js. No account information belongs in the sign-in page.
+3. Replace the deployment marker in signin.template.html with the Google web app /exec URL to create index.html. Publish only the sign-in page and static dependencies using Pages. Copy the two PDF.js compatibility modules and their license from out to the public root when updating PDF.js. No account information belongs in the sign-in page.
 4. After a server edit, rebuild, test, paste the new private bundle, and update the Google deployment to a new version. Changing GitHub source alone does not update the protected backend.
 
 ## Data and operations
