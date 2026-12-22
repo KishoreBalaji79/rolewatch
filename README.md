@@ -9,6 +9,8 @@ Rolewatch is a single-user job inbox with an owner-only Google Apps Script backe
 - Compressed records live in Apps Script Properties. Concurrent edits use version checks. A failed refresh keeps earlier records. A full outage fails the trigger. Google quotas apply. The app supports manual refresh with a two-minute cooldown.
 - The editor ranks skills and bullets from the master résumé within their original sections. Manual edits are stored separately for each job. Use Highlight React, Compare skills, Shorten it, Replace X with Y, Remove summary, or Reset. Unsupported requests can use a compatible on-device model when available. The ChatGPT brief is copied or downloaded only on request. Always verify the final document.
 - Add a job manually for sources outside the configured boards. Open posting visits the employer. Mark applied is a manual tracking action. No credentials or applications are submitted to employers.
+- A posting link in the `posting` URL parameter selects an existing job or prefills an unsaved entry with the supplied public data. It never writes on navigation. Keep personal details out of URLs.
+- Hiring contacts are extracted from job text. A recruiting address must be accompanied by an invitation to contact the hiring team. Automated senders, fraud, support and accommodation contacts are filtered out. Check the evidence, saved recipient and draft before opening email. LinkedIn search results are leads and do not establish hiring responsibility. No LinkedIn login or message is automated.
 - A ChatGPT notification task can independently watch the same kinds of openings without access to this private database. Its coverage and timing can differ. It is configured in ChatGPT, not in this repository.
 
 ## Build and test
@@ -26,5 +28,5 @@ For personal configuration set `PRIVATE_PROFILE` to a local JSON file outside th
 
 ## Data and operations
 
-Uploaded files are parsed in the browser. Only the text you save is persisted. Use a text-based PDF, DOCX, Markdown or TXT. Verify the imported layout. Use Print / PDF for a clean résumé and TXT for a plain-text version. For mobile alerts, enable ChatGPT notifications on your phone. Review failed triggers and storage use in Apps Script. The app limits compressed profile size to allow room for an atomic update.
+Uploaded files are parsed in the browser. Only the text you save is persisted. Use a text-based PDF, DOCX, Markdown or TXT. Verify the imported layout. Use Word for an editable résumé, Print / PDF for a print copy or TXT for a plain-text version. Back up your private job tracker with the CSV and JSON downloads in Job monitor. For mobile alerts, enable ChatGPT notifications on your phone. Review failed triggers and storage use in Apps Script. The app limits compressed profile size to allow room for an atomic update.
 
