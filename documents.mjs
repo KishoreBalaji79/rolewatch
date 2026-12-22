@@ -1,4 +1,5 @@
 import { zipSync, strToU8 } from 'fflate'
+import { recipientFor } from './drafts.mjs'
 import { verifiedContact } from './outreach.mjs'
 const xml = (s) =>
   s
@@ -71,26 +72,29 @@ export function docx(input) {
     { level: 6 },
   )
 }
-export function csv(records) {
+export function csv(records, jobs = []) {
+  const current = new Map(jobs.map((job) => [job.id, job]))
   const quote = (v) => {
     let plain = String(v || '').replace(/\r?\n/g, ' ')
     if (/^\s*[=+\-@\t\r]/.test(plain)) plain = "'" + plain
     return '"' + plain.replaceAll('"', '""') + '"'
   }
-  const rows = Object.values(records).map((r) => [
-    r.job.company,
-    r.job.title,
-    r.job.location,
-    r.status,
-    r.status === 'Applied' && r.applied ? new Date(r.applied).toISOString().slice(0, 10) : '',
-    r.job.url,
-    verifiedContact(r.job.contacts).person,
-    r.job.contacts?.team,
-    r.outreach?.destination === r.job.contacts?.email
-      ? verifiedContact(r.job.contacts).email
-      : (r.outreach?.destination ?? verifiedContact(r.job.contacts).email),
-    r.notes,
-  ])
+  const rows = Object.values(records).map((r) => {
+    const listing = current.get(r.job.id) || r.job
+    const contact = verifiedContact(listing.contacts)
+    return [
+      r.job.company,
+      r.job.title,
+      r.job.location,
+      r.status,
+      r.status === 'Applied' && r.applied ? new Date(r.applied).toISOString().slice(0, 10) : '',
+      r.job.url,
+      contact.person,
+      contact.team,
+      recipientFor(listing, contact, r),
+      r.notes,
+    ]
+  })
   return (
     '\uFEFF' +
     [

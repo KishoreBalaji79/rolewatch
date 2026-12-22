@@ -80,3 +80,29 @@ test('a late save acknowledgement clears neither a newer edit nor another job', 
   assert.deepEqual([...after.keys()], ['b'])
   assert.equal(drafts.size, 2)
 })
+
+test('a saved listing recipient needs review after the posting withdraws or changes it', () => {
+  const original = { email: 'first@example.org' }
+  const record = { job: { ...a, contacts: original }, outreach: {
+    message: 'For original team', destination: original.email,
+  } }
+  for (const contact of [{}, { email: 'second@example.org' }, original]) {
+    const values = baseline({ ...a, contacts: contact }, contact, defaults, record)
+    assert.equal(values.destination, contact === original ? original.email : '')
+    assert.equal(values.message, 'For original team')
+    assert.equal(record.outreach.destination, original.email)
+  }
+  const manual = { ...record, outreach: { destination: 'manual@example.org' } }
+  assert.equal(baseline(a, {}, defaults, manual).destination, 'manual@example.org')
+})
+
+test('an unrelated job update retains the origin of the old email without overwriting it', () => {
+  const contact = { email: 'new@example.org' }
+  const current = { ...a, contacts: contact }
+  const saved = { job: current, outreach: { destination: 'first@example.org', fromPosting: true } }
+  assert.equal(baseline(current, contact, defaults, saved).destination, '')
+  assert.equal(baseline(a, {}, defaults, saved).destination, '')
+  assert.equal(saved.outreach.destination, 'first@example.org')
+  const restored = { email: 'First@example.org' }
+  assert.equal(baseline(a, restored, defaults, saved).destination, saved.outreach.destination)
+})

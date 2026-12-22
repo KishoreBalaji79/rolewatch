@@ -1,15 +1,36 @@
 // Staged text is scoped to one signed-in workspace in memory. No browser storage.
 const fields = ['message', 'note', 'destination', 'subject']
 
+function matches(a, b) {
+  return (
+    typeof a === 'string' && typeof b === 'string' && !!a.trim() &&
+    a.trim().toLowerCase() === b.trim().toLowerCase()
+  )
+}
+
+export function fromPosting(record) {
+  const saved = record?.outreach
+  return !!saved?.fromPosting || matches(saved?.destination, record?.job?.contacts?.email)
+}
+
+// If a listing changes, never redirect a saved message to the new contact.
+// Manually supplied addresses remain separate from employer-provided addresses.
+export function recipientFor(job, contact, record) {
+  const saved = record?.outreach?.destination
+  if (
+    saved &&
+    (fromPosting(record) || matches(saved, job.contacts?.email)) &&
+    !matches(saved, contact.email)
+  ) return ''
+  return saved ?? contact.email ?? ''
+}
+
 export function baseline(job, contact, defaults, record) {
   const saved = record?.outreach
   return {
     message: saved?.message ?? defaults.email,
     note: saved?.note ?? defaults.note,
-    destination:
-      saved?.destination === job.contacts?.email && !contact.email
-        ? ''
-        : (saved?.destination ?? contact.email ?? ''),
+    destination: recipientFor(job, contact, record),
     subject: saved?.subject ?? defaults.subject,
   }
 }

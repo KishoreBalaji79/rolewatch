@@ -677,3 +677,133 @@ test('invalid or overlong profile updates and non-HTTPS records cannot replace v
   assert.equal(after.v, p.v)
   assert.equal(after.master, p.master)
 })
+
+test('a committed application stays saved when old chunk cleanup or acknowledgement fails', () => {
+  for (const failure of ['cleanup', 'acknowledgement']) {
+    const ctx = harness()
+    const db = ctx.PropertiesService.getUserProperties()
+    ctx.saveWorkspace({ ...ctx.getWorkspace().p, master: resume })
+    const old = ctx.getWorkspace().p
+    const previous = JSON.parse(db.getProperty('profile')).prefix
+    const originalDelete = db.deleteProperty
+    const originalSet = db.setProperty
+    db.deleteProperty = (k) => {
+      if (failure === 'cleanup' && k.startsWith(previous)) throw Error('cleanup unavailable')
+      return originalDelete(k)
+    }
+    db.setProperty = (k, v) => {
+      originalSet(k, v)
+      if (failure === 'acknowledgement' && k === 'profile') throw Error('acknowledgement lost')
+    }
+    const record = {
+      job, status: 'Applied', applied: now, notes: 'Fixture', draft: 'Edited copy',
+      outreach: { note: 'Example note' },
+    }
+    const next = { ...old, records: { [job.id]: record } }
+    assert.equal(ctx.saveWorkspace(next), old.v + 1)
+    db.deleteProperty = originalDelete
+    db.setProperty = originalSet
+    const current = ctx.getWorkspace().p
+    assert.deepEqual(JSON.parse(JSON.stringify(current.records[job.id])), record)
+    assert.equal(current.master, resume)
+    assert.throws(() => ctx.saveWorkspace(old), /newer version/)
+    ctx.saveWorkspace({ ...current, reviewed: true })
+    assert.equal(db.getKeys().some((k) => k.startsWith(previous)), false)
+    assert.equal(ctx.getWorkspace().p.records[job.id].draft, 'Edited copy')
+  }
+})
+
+test('partial multi-chunk writes never replace a readable workspace', () => {
+  const ctx = harness()
+  const db = ctx.PropertiesService.getUserProperties()
+  ctx.saveWorkspace({ ...ctx.getWorkspace().p, master: resume })
+  const saved = ctx.getWorkspace().p
+  const manifest = db.getProperty('profile')
+  const original = db.setProperties
+  let chunks
+  db.setProperties = (parts) => {
+    const rows = Object.entries(parts)
+    chunks = rows.length
+    original(Object.fromEntries(rows.slice(0, -1)))
+  }
+  const large = Array.from({ length: 590 }, () => crypto.randomUUID()).join('\n')
+  assert.throws(() => ctx.saveWorkspace({ ...saved, master: large }), /incomplete/i)
+  assert.ok(chunks > 1)
+  assert.equal(db.getProperty('profile'), manifest)
+  assert.deepEqual(ctx.getWorkspace().p, saved)
+  db.setProperties = original
+  ctx.saveWorkspace({ ...saved, master: large })
+  assert.equal(ctx.getWorkspace().p.master, large)
+  assert.equal(db.getKeys().length, chunks + 1)
+})
+
+test('repeated board contact changes never silently redirect saved outreach or alter applications', () => {
+  const ctx = harness()
+  const db = ctx.PropertiesService.getScriptProperties()
+  function scanWith(content) {
+    db.deleteProperty('last')
+    ctx.UrlFetchApp.fetchAll = (batch) =>
+      batch.map(({ url }) => ({
+        getResponseCode: () => 200,
+        getContentText: () => JSON.stringify({
+          jobs: url === sources[0].url
+            ? [{ ...post, content, first_published: new Date().toISOString() }] : [],
+        }),
+      }))
+    ctx.hourlyRolewatch_()
+    return ctx.getWorkspace()
+  }
+  const first = scanWith('For job inquiries, contact first@example.org.')
+  const listing = first.f.jobs[0]
+  assert.equal(listing.contacts.email, 'first@example.org')
+  const record = {
+    job: listing, status: 'Applied', applied: now, draft: 'Original edit', notes: 'Fixture',
+    outreach: { destination: listing.contacts.email, message: 'Hello first team' },
+  }
+  ctx.saveWorkspace({ ...first.p, records: { [listing.id]: record } })
+  const saved = ctx.getWorkspace().p
+  for (const [line, expected] of [
+    ['Do not contact first@example.org for job inquiries.', undefined],
+    ['For job inquiries, contact second@example.org.', 'second@example.org'],
+    ['For job inquiries, contact first@example.org.', 'first@example.org'],
+  ]) {
+    const { f, p } = scanWith(line)
+    assert.equal(f.jobs[0].contacts.email, expected)
+    assert.equal(f.jobs[0].firstSeen, listing.firstSeen)
+    assert.deepEqual(p, saved)
+    const exported = csv(p.records, f.jobs)
+    if (expected === listing.contacts.email) assert.match(exported, /first@example.org/)
+    else assert.doesNotMatch(exported, /first@example.org|second@example.org/)
+  }
+})
+
+test('an interrupted feed write retains the last scan, releases the lease and recovers', () => {
+  const ctx = harness()
+  const db = ctx.PropertiesService.getScriptProperties()
+  ctx.hourlyRolewatch_()
+  const initial = ctx.getWorkspace()
+  const original = db.setProperties
+  db.deleteProperty('last')
+  db.setProperties = () => {}
+  assert.throws(() => ctx.hourlyRolewatch_(), /incomplete/i)
+  assert.equal(db.getProperty('lease'), undefined)
+  const offline = ctx.getWorkspace()
+  assert.deepEqual(offline.f.jobs, initial.f.jobs)
+  assert.deepEqual(offline.f.history, initial.f.history)
+  assert.deepEqual(offline.p, initial.p)
+  db.setProperties = original
+  ctx.hourlyRolewatch_()
+  const latest = ctx.getWorkspace()
+  assert.equal(latest.f.history.length, 2)
+  assert.equal(latest.f.lastFailure, 0)
+  assert.equal(latest.f.jobs[0].firstSeen, initial.f.jobs[0].firstSeen)
+})
+
+test('malformed record lists cannot wipe the tracker', () => {
+  const ctx = harness()
+  const record = { job, status: 'Saved', notes: 'Keep this note' }
+  ctx.saveWorkspace({ ...ctx.getWorkspace().p, records: { [job.id]: record } })
+  const saved = ctx.getWorkspace().p
+  assert.throws(() => ctx.saveWorkspace({ ...saved, records: [] }), /records/i)
+  assert.deepEqual(ctx.getWorkspace().p, saved)
+})

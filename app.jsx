@@ -1,4 +1,4 @@
-import { baseline, readDraft, releaseDraft, stageDraft } from './drafts.mjs'
+import { baseline, fromPosting, readDraft, releaseDraft, stageDraft } from './drafts.mjs'
 import { docx, csv } from './documents.mjs'
 import { pdfLines, resumePDF } from './resume-pdf.mjs'
 import { fromAlert, postingKey } from './sources.mjs'
@@ -650,7 +650,7 @@ function Info({ data, close, refresh, busy }) {
           <Btn
             icon={Download}
             onClick={() =>
-              download('rolewatch-applications.csv', csv(data.p.records), 'text/csv;charset=utf-8')
+              download('rolewatch-applications.csv', csv(data.p.records, data.f.jobs), 'text/csv;charset=utf-8')
             }
           >
             Tracker CSV
@@ -820,6 +820,12 @@ function Outreach({ j, master, common, record, r, busy, pending, setDrafts, choo
           {note.length > 200
             ? 'Consider a shorter invitation.'
             : 'Review your invitation before sending.'}
+        </small>
+      )}
+      {r?.outreach?.destination && !base.destination && !destination && (
+        <small role="alert">
+          The posting no longer confirms the saved address. Review the recipient and greeting
+          before opening email. Saving outreach with a blank address clears the saved recipient.
         </small>
       )}
       {pending && saveError}
@@ -1135,7 +1141,14 @@ function App() {
     }
     let next = { ...records }
     if (patch === null) delete next[job.id]
-    else next[job.id] = { status: 'Saved', ...prev, job: snapshot, ...patch, updated: Date.now() }
+    else {
+      const updated = { status: 'Saved', ...prev, job: snapshot, ...patch, updated: Date.now() }
+      // Editing notes or status may refresh the job snapshot. Keep the origin of
+      // a previously listed address so it cannot become a manual address by accident.
+      if (!patch.outreach && fromPosting(prev) && !fromPosting(updated))
+        updated.outreach = { ...prev.outreach, fromPosting: true }
+      next[job.id] = updated
+    }
     save(
       { ...p, records: next },
       patch === null

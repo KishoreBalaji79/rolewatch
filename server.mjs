@@ -47,9 +47,29 @@ function save(store, key, value) {
   const parts = {}
   chunks.forEach((s, i) => (parts[prefix + i] = s))
   store.setProperties(parts)
-  store.setProperty(key, JSON.stringify({ prefix, n: chunks.length }))
-  for (const k of store.getKeys())
-    if (k.startsWith(key + '.') && !k.startsWith(prefix)) store.deleteProperty(k)
+  // Keep the old pointer until every staged chunk can be read back intact.
+  const staged = store.getProperties()
+  if (chunks.some((part, i) => staged[prefix + i] !== part))
+    throw Error('Incomplete storage write. The previous version is still available. Try again.')
+  const pointer = JSON.stringify({ prefix, n: chunks.length })
+  try {
+    store.setProperty(key, pointer)
+    if (store.getProperty(key) !== pointer)
+      throw Error('Could not confirm the saved version. Reload before retrying.')
+  } catch (error) {
+    // A write can finish before the caller receives an acknowledgement.
+    if (store.getProperty(key) !== pointer) throw error
+  }
+  // Once committed, cleanup must never turn a successful save into an error.
+  // A later save already removes orphan chunks before staging its own data.
+  if (old?.prefix) {
+    try {
+      for (const k of Object.keys(staged))
+        if (k.startsWith(old.prefix) && !k.startsWith(prefix)) store.deleteProperty(k)
+    } catch {
+      console.warn('Deferred removal of old workspace chunks.')
+    }
+  }
 }
 const feedStore = () => PropertiesService.getScriptProperties()
 const profileStore = () => PropertiesService.getUserProperties()
@@ -105,13 +125,10 @@ export function update(next) {
       throw Error(
         'A newer version exists on another device. Copy your changes and reload before saving.',
       )
-    if (
-      typeof next.master !== 'string' ||
-      next.master.length > 24000 ||
-      !next.records ||
-      typeof next.records !== 'object'
-    )
+    if (typeof next.master !== 'string' || next.master.length > 24000)
       throw Error('Check the résumé and try again. The maximum is 24,000 characters.')
+    if (Object.prototype.toString.call(next.records) !== '[object Object]')
+      throw Error('Invalid application records. Your saved tracker has not changed.')
     for (const [id, r] of Object.entries(next.records)) {
       if (
         !/^[a-z0-9_-]+$/i.test(id) ||
