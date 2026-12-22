@@ -1,3 +1,4 @@
+import {contacts,outreach} from './outreach.mjs'
 import React,{useState as state,useEffect as effect,useRef as ref} from 'react'
 import {createRoot} from 'react-dom/client'
 import {Radar,Search,Bookmark,Check,CheckCircle2,Bell,MapPin,BriefcaseBusiness,FileText,Clock3,RefreshCw,Plus,SlidersHorizontal,Download,Upload,Copy,Send,Undo2,X,EyeOff,ShieldCheck,LockKeyhole,MessageSquareText,ChevronDown,PanelRight,NotebookPen,LoaderCircle,Ellipsis,Globe2,Inbox,Save,Sparkles,CalendarDays,CircleHelp} from 'lucide-react'
@@ -75,7 +76,7 @@ function Add({create,close,busy}){
  const [msg,set]=state('')
  return <Sheet title="Add a job" close={close}><form className="pad flow" onSubmit={e=>{
   e.preventDefault();const v=Object.fromEntries(new FormData(e.target));if(!validUrl(v.url))return set('Use the employer’s full HTTPS link.')
-  const j={id:'manual-'+crypto.randomUUID(),company:v.company.trim(),title:v.title.trim(),location:v.location.trim(),url:v.url,source:'manual',group:'Other',skills:skills(v.description),evidence:[v.description],mode:'Unspecified',published:0,visa:'',pay:''}
+  const j={id:'manual-'+crypto.randomUUID(),company:v.company.trim(),title:v.title.trim(),location:v.location.trim(),url:v.url,source:'manual',group:'Other',skills:skills(v.description),contacts:contacts(v.description,v.description),evidence:[v.description],mode:'Unspecified',published:0,visa:'',pay:''}
   if(!j.company||!j.title)return set('Add a title and company.')
   create(j)
  }}>
@@ -151,6 +152,35 @@ function Info({data,close,refresh,busy}){
  <a className="button" href="https://chatgpt.com/schedules" target="_blank" rel="noreferrer">Manage ChatGPT tasks</a>
  <small>Only the Google account that owns this deployment can open the workspace. Close this tab when finished on a shared device.</small></div></Sheet>
 }
+function Outreach({j,master,common}){
+ const c=j.contacts||{},defaults=outreach(j,master,common)
+ const [isMail,toggle]=state(true),[message,type]=state(defaults.email),[note,editNote]=state(defaults.note),[feedback,set]=state('')
+ const [destination,to]=state(c.email||''),[subject,setSubject]=state(defaults.subject)
+ const address=/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(destination)?destination:''
+ const mailto='mailto:'+address+'?subject='+encodeURIComponent(subject.replace(/\r|\n/g,' '))+'&body='+encodeURIComponent(message)
+ const profile=/^https:\/\/(?:www\.)?linkedin\.com\/in\/[a-z0-9%._-]+\/?$/i.test(c.linkedin)?c.linkedin:null
+ async function copy(){
+  const txt=isMail?message:note
+  try{await navigator.clipboard.writeText(txt);set('Copied. Review before sending.')}
+  catch{const el=document.getElementById('letter');el.focus();el.select();set(document.execCommand('copy')?'Copied.':'Select Copy to copy this message.')}
+ }
+ return <section className="outreach">
+ <div className="between"><h3>Hiring contacts</h3><a href={j.url} target="_blank" rel="noreferrer">View source</a></div>
+ {c.team&&<p><strong>Team</strong> · {c.team}</p>}
+ {c.person&&<p><strong>{c.role}</strong> · {c.person}</p>}
+ {c.email&&<p><strong>Recruiting email</strong> · {c.email}</p>}
+ {profile&&<a href={profile} target="_blank" rel="noreferrer">LinkedIn profile in posting</a>}
+ {(!c.person&&!c.email&&!profile)&&<p>No direct hiring contact found in the listing. Check the team search before choosing a recipient.</p>}
+ {(c.mailEvidence||c.nameEvidence||c.profileEvidence)&&<details><summary>Contact evidence</summary>{[...new Set([c.nameEvidence,c.mailEvidence,c.profileEvidence].filter(Boolean))].map(x=><p key={x}>{x}</p>)}</details>}
+ <a className="button" href={defaults.search} target="_blank" rel="noreferrer"><Search size={16}/>Find the team on LinkedIn</a>
+ <div className="line"><button aria-pressed={isMail} className={isMail?'tinted':''} onClick={()=>{toggle(true);set('')}}>Email</button><button aria-pressed={!isMail} className={!isMail?'tinted':''} onClick={()=>{toggle(false);set('')}}>LinkedIn note</button></div>
+ {isMail&&<><input type="email" value={destination} aria-label="Recipient email" onChange={e=>to(e.target.value.trim())} placeholder="Recipient email (optional)"/><input aria-label="Email subject" value={subject} onChange={e=>setSubject(e.target.value)}/></>}
+ <textarea rows={isMail?7:4} id="letter" aria-label="Outreach draft" value={isMail?message:note} onChange={e=>(isMail?type:editNote)(e.target.value)}/>
+ {!isMail&&<small>{note.length} characters · Adjust to your invitation limit.</small>}
+ <div className="line wrap">{isMail?<a className="button primary" href={mailto} target="_blank" rel="noreferrer">Open email draft</a>:<a className="button primary" href={profile||defaults.search} target="_blank" rel="noreferrer">Open LinkedIn</a>}<Btn icon={Copy} onClick={copy}>Copy message</Btn></div>
+ <small>{feedback||'Draft only. Confirm the recipient and edit your message before sending.'}</small></section>
+}
+
 function App(){
  const [data,setData]=state(null),[tab,go]=state('Inbox'),[selected,choose]=state(''),[modal,show]=state(''),[q,search]=state(''),[filters,setFilters]=state({}),[busy,block]=state(false),[checking,check]=state(false),[notice,toast]=state(''),[error,fail]=state(''),[mobile,open]=state(false)
  const timer=ref(),first=ref(true)
@@ -256,6 +286,7 @@ function App(){
  <div className="fit"><div className="between"><h3><Sparkles size={18}/>Skill overlap</h3><strong>{common.length} / {j.skills.length}</strong></div>
  <div className="chips">{j.skills.map(t=><em key={t} className={common.includes(t)?'hit':''}>{common.includes(t)&&<Check size={13}/>}{t}</em>)}</div>
  <small>{j.skills.length?'Checked skills appear in your master résumé. This is a keyword comparison.':'No recognized skills in the listing.'}</small></div>
+ <details className="outbox" key={j.id+p.v}><summary>Hiring contacts & outreach {j.contacts?.email||j.contacts?.person||j.contacts?.team? " · Details found":""}</summary><Outreach j={j} master={p.master} common={common}/></details>
  <h3>Role highlights</h3>{j.evidence.length?<ul>{j.evidence.map((s,i)=><li key={i}>{s}</li>)}</ul>:<p>See the employer’s posting for the full requirements.</p>}
  <h3>Work authorization</h3><p>{j.visa||'No sponsorship statement detected. Confirm with the employer.'}</p>
  {r?.notes&&<><h3>My notes</h3><p>{r.notes}</p></>}

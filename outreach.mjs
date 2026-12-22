@@ -1,0 +1,45 @@
+// Only extract explicit hiring evidence. Avoid employer-wide privacy and accessibility mailboxes.
+export function contacts(raw,text){
+ const lines=text.replace(/\r/g,'').split(/\n|(?<=[.!?])\s+(?=[A-Z])/).map(x=>x.trim()).filter(Boolean)
+ const ignore=/accommodation|accessibility|disabilit|privacy|fraud|abuse|phishing|security concern|no.reply|do not (?:contact|send|email)|will not (?:accept|respond)|equal opportunity|agency inquiries|support@/i
+ const hiring=/hiring manager|recruit(?:er|ment|ing)|talent (?:acquisition|partner|team)|job (?:application|inquir)|apply (?:by|via)|(?:send|email).{0,28}(?:résumé|resume|cv)|(?:contact|reach out).{0,45}(?:role|position|job|application)/i
+ const found={}
+ const decoded=String(raw||'').replace(/&(?:lt|gt|quot|amp);/g,x=>({'&lt;':'<','&gt;':'>','&quot;':'"','&amp;':'&'}[x]))
+ const team=lines.map(line=>line.match(/\b(?:[Jj]oin(?:ing)?|[Oo]n|[Ww]ithin|[Pp]art of|[Aa]bout|[Oo]ur|[Ff]or|[Ww]ork with|[Ww]ith)\s+(?:the |our )?([A-Z][\w&/-]*(?: [A-Z][\w&/-]*){0,5} [Tt]eam)\b/)?.[1]).find(x=>x&&!/recruiting|talent|interview|hiring|benefits|people team/i.test(x))
+ if(team)found.team=team
+ for(const line of lines){
+  if(ignore.test(line)||!hiring.test(line)||line.length>520)continue
+  const mail=line.match(/\b[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}\b/i)?.[0]
+  const name=line.match(/(?:[Hh]iring [Mm]anager|[Rr]ecruiter|[Tt]alent [Pp]artner)\s*(?:is\s+|[,:–—-]\s*)?([A-Z][a-zà-ÿ'’-]+(?: [A-Z][a-zà-ÿ'’-]+){1,3})\b/)
+  const person=name?.[1]
+  if(person&&person.split(' ').every(w=>/^[A-Z]/.test(w))&&!/manager|hiring|team|role|contact|talent|recruit|your|please|email|experience/i.test(person)){
+   found.person=person;found.role=name[0].split(person)[0].replace(/[: ,–—-]+$| is $/g,'').trim();found.nameEvidence=line.slice(0,285)
+  }
+  if(mail&&!found.email){found.email=mail;found.mailEvidence=line.slice(0,285)}
+  const profile=line.match(/https:\/\/(?:www\.)?linkedin\.com\/in\/[a-z0-9_%.-]+\/?/i)
+  if(profile&&!found.linkedin){found.linkedin=profile[0].replace(/\.$/,'');found.profileEvidence=line.slice(0,285)}
+ }
+ const blocks=decoded.split(/<\/(?:p|li|div)>|<br\s*\/?>|\n/i)
+ for(const block of blocks){
+  if(block.length>850||ignore.test(block)||!hiring.test(block))continue
+  const email=block.match(/href=["']mailto:([a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,})/i)?.[1]
+  const linkedin=block.match(/href=["'](https:\/\/(?:www\.)?linkedin\.com\/in\/[\w%.-]+\/?)[?"']/i)?.[1]
+  const evidence=block.replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim().slice(0,285)
+  if(email&&!found.email){found.email=email;found.mailEvidence=evidence}
+  if(linkedin&&!found.linkedin){found.linkedin=linkedin;found.profileEvidence=evidence}
+ }
+ return found
+}
+export function outreach(j,master,overlap){
+ const c=j.contacts||{},name=master.split('\n')[0].trim().slice(0,60)
+ const focus=overlap.slice(0,3).join(', ')
+ const to=c.person?.split(' ')[0]||'there'
+ const topic=c.team?'the '+c.team:'the team'
+ const subject='Interest in '+j.title+' at '+j.company
+ const intro=focus?'My experience includes '+focus+'. ':''
+ const email='Hi '+to+',\n\nI’m interested in the '+j.title+' role at '+j.company+'. '+intro+'I’d love to learn what '+topic+' is prioritizing for this hire. Are you the right person to ask, or could you point me to the recruiter for this opening?\n\n'+j.url+'\n\nThank you,\n'+name
+ const note='Hi '+to+', I’m interested in the '+j.title+' role at '+j.company+'. '+intro+'Could you point me to the right person to ask about '+topic+'?'
+ const keywords=j.company+' '+(c.team||j.group)+' '+(c.person||'engineering recruiter')
+ const search='https://www.linkedin.com/search/results/people/?keywords='+encodeURIComponent(keywords)
+ return {subject,email,note,search}
+}

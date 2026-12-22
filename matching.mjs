@@ -1,3 +1,4 @@
+import {contacts} from './outreach.mjs'
 // Shared between scheduled discovery and the profile editor.
 const companies={
  greenhouse:'Stripe Figma Cloudflare Datadog MongoDB HubSpotJobs Robinhood Coinbase Reddit Pinterest Dropbox Twilio Discord Affirm Airtable Gusto Brex Instacart Duolingo Chime Lyft Coursera Samsara Toast Klaviyo Webflow Postman ScaleAI Vercel Asana',
@@ -49,7 +50,7 @@ export function normalize(raw,src,now=Date.now()){
  const id=src.key+'-'+String(raw.id||url.split(/[/?]/).filter(Boolean).pop()).slice(0,72)
  return {id,title,group,company:src.company,location,mode,url,published:published||0,source:src.type,
  senior:/\bsenior\b|\bsr\b|level [45]|\bIV\b/i.test(title),skills:skills(text.replace(new RegExp(esc(src.company),'gi'),' ')).slice(0,18),
- pay:clean(money).slice(0,125),evidence,visa}
+ contacts:contacts(raw.content||raw.descriptionHtml,text),pay:clean(money).slice(0,125),evidence,visa}
 }
 export function orderJobs(items,limit=160){
  const map=new Map()

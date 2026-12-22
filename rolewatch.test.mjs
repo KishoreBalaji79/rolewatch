@@ -85,3 +85,15 @@ test('scheduled fetch, partial source failure, résumé drafts, version conflict
  assert.match(ctx.getWorkspace().f.jobs[0].draft,/React/)
  assert.equal(ctx.refreshJobs().busy,true)
 })
+
+import {contacts,outreach} from './outreach.mjs'
+test('explicit recruiting evidence, no inferred contact, and no accessibility inboxes',()=>{
+ const raw='<p>Contact our recruiter, Jane Doe: <a href="mailto:careers@example.test">Email</a> <a href="https://www.linkedin.com/in/janedoe">Profile</a></p>'
+ const c=contacts(raw,'Join the Core Platform team.\nContact our recruiter, Jane Doe: Email Profile')
+ assert.equal(c.email,'careers@example.test');assert.equal(c.person,'Jane Doe')
+ assert.equal(c.team,'Core Platform team');assert.equal(c.linkedin,'https://www.linkedin.com/in/janedoe')
+ assert.deepEqual(contacts('','For recruiting accommodations, please email accessibility@example.org.'),{})
+ assert.deepEqual(contacts('','Call us about your account at help@example.org.'),{})
+ const result=outreach({...job,contacts:c},resume,['React'])
+ assert.match(result.email,/Hi Jane/);assert.match(result.note,/React/);assert.match(result.search,/linkedin.com/)
+})
