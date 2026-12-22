@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; object-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="theme-color" content="#f6f8f7">
+<title>Rolewatch · Sign in</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#123632;background:#f7f9f8;font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+main{min-height:100vh;min-height:100dvh;display:grid;grid-template-columns:1.04fr 1fr;padding:16px;gap:12px}
+section{display:flex;flex-direction:column;justify-content:center;align-items:center;padding:clamp(20px,5vw,90px)}
+.visual{background:#073a35;position:relative;overflow:hidden;color:white;align-items:flex-start;border-radius:25px;justify-content:space-between}
+.visual:before{content:"";position:absolute;inset:0;background:radial-gradient(ellipse at 66% 48%,#13534a,transparent 61%),radial-gradient(#ffffff17 1px,transparent 1px);background-size:100% 100%,20px 20px}
+.logo{display:flex;gap:10px;align-items:center;font-size:25px;font-weight:680;letter-spacing:-1px;position:relative}
+.logo svg{background:#caef9d;color:#083e37;padding:6px;width:39px;height:39px;border-radius:12px}
+.radar{position:absolute;left:65%;top:44%;width:clamp(450px,52vw,970px);transform:translate(-50%,-50%)}
+.sweep{transform-origin:center;animation:scan 16s infinite linear}
+@keyframes scan{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.sweep{animation:none}}
+.lead{max-width:470px;position:relative;margin-top:43vh}
+h1,h2{letter-spacing:-.055em;font-weight:570;line-height:1.07;margin:0}
+h1{font-size:clamp(2.7rem,4.6vw,5rem)}h1 span{color:#c5f19b}
+h2{font-size:clamp(2rem,3.3vw,3.1rem)}
+p{margin:18px 0 0;line-height:1.6;color:#526966}
+.lead p{color:#d5eae4;font-size:1.08rem;max-width:360px}
+.sign{max-width:390px;width:100%}
+.eyebrow{display:flex;align-items:center;gap:9px;width:fit-content;color:#096954;margin-bottom:23px;font-size:14px;font-weight:600}
+a{display:flex;align-items:center;justify-content:center;gap:13px;text-decoration:none;color:#1a3030;border:1px solid #cbd6d4;border-radius:12px;padding:16px;background:white;box-shadow:0 2px 4px #033a3510;font-weight:580;margin-top:32px}
+a:hover{border-color:#0f715f;box-shadow:0 2px 10px #033a3515}
+a:focus-visible{outline:3px solid teal;outline-offset:4px}
+small{display:block;font-size:14px;color:#647571;border-top:1px solid #dce5e2;margin-top:33px;padding-top:22px}
+@media(max-width:760px){main{grid-template-columns:1fr;grid-template-rows:auto 1fr;padding:10px;gap:0}.visual{padding:27px;min-height:224px}.logo{font-size:21px}.logo svg{width:33px;height:33px}.lead{margin:55px 0 0}.lead p{display:none}.radar{width:410px;left:82%;top:34%}h1{font-size:2.1rem}.visual:after{display:none}section{padding:32px 22px}.eyebrow{margin-bottom:14px}small{margin-top:26px}a{margin-top:24px}}
+</style>
+</head>
+<body>
+<main>
+<section class="visual">
+<svg aria-hidden="true" class="radar" viewBox="0 0 600 600" fill="none">
+<defs>
+<linearGradient id="beam" x1="0.7" y1="0" x2="1" y2="0.8"><stop stop-color="#b7ef98" stop-opacity="0"/><stop offset="1" stop-color="#b7ef98" stop-opacity=".26"/></linearGradient>
+<g id="signal"><circle r="18" fill="#c7fa94" opacity=".12"/><circle r="11" fill="#c7fa94" opacity=".25"/><circle r="5.5" fill="#dbffa8"/></g>
+</defs>
+<g stroke="#a5d9b9" stroke-opacity=".24">
+<circle cx="300" cy="300" r="70"/><circle cx="300" cy="300" r="122"/><circle cx="300" cy="300" r="175"/><circle cx="300" cy="300" r="228"/><circle cx="300" cy="300" r="282"/>
+<path d="M300 18V582M18 300H582M101 101L499 499M101 499L499 101" stroke-dasharray="2 6"/>
+</g>
+<g class="sweep"><path d="M300 300V18A282 282 0 0 1 571 222Z" fill="url(#beam)"/><path d="M300 300L571 222" stroke="#cff8a2" stroke-opacity=".66"/></g>
+<use href="#signal" x="300" y="300"/><use href="#signal" x="172" y="181"/><use href="#signal" x="398" y="373"/><use href="#signal" x="91" y="389"/><use href="#signal" x="430" y="112"/>
+</svg>
+<div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"><path d="M19.1 4.9 12 12m9.1-4a10 10 0 1 1-5-5m1.5 7a6 6 0 1 1-3.8-3.7"/><circle cx="12" cy="12" r="1.5"/></svg>Rolewatch</div>
+<div class="lead"><h1>Find your role.<br><span>Make it yours.</span></h1><p>Catch new openings, tailor your résumé and track every application in one place.</p></div>
+</section>
+<section>
+<div class="sign">
+<div class="eyebrow"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 14v3"/></svg>Private workspace</div>
+<h2>Welcome back</h2><p>Sign in with the Google account that owns this workspace to open your job inbox.</p>
+<a href="__GOOGLE_DEPLOYMENT__" rel="noreferrer"><svg width="21" height="21" viewBox="0 0 18 18" aria-hidden="true"><path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.91c1.7-1.56 2.69-3.86 2.69-6.62Z"/><path fill="#34A853" d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.91-2.26c-.81.54-1.84.86-3.05.86a5.4 5.4 0 0 1-5.08-3.74H.91V13A9 9 0 0 0 9 18Z"/><path fill="#FBBC05" d="M3.92 10.68A5.4 5.4 0 0 1 3.64 9c0-.58.1-1.16.28-1.68V5H.91A9 9 0 0 0 .91 13Z"/><path fill="#EA4335" d="M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.58A8.63 8.63 0 0 0 9 0 9 9 0 0 0 .91 5l3.01 2.32A5.4 5.4 0 0 1 9 3.58Z"/></svg>Continue with Google</a>
+<small>Your résumé, job feed and application history are available only after Google verifies your account.</small>
+</div></section>
+</main></body></html>

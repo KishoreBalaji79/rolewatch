@@ -1,0 +1,119 @@
+// Shared between scheduled discovery and the profile editor.
+const companies={
+ greenhouse:'Stripe Figma Cloudflare Datadog MongoDB HubSpotJobs Robinhood Coinbase Reddit Pinterest Dropbox Twilio Discord Affirm Airtable Gusto Brex Instacart Duolingo Chime Lyft Coursera Samsara Toast Klaviyo Webflow Postman ScaleAI Vercel Asana',
+ ashby:'Notion Ramp Linear OpenAI Cursor Replit Perplexity Vanta Mercury Deel Supabase Plaid ElevenLabs Zapier Railway Clay Retool 1Password Sentry Abnormal-Security'
+}
+export const sources=Object.entries(companies).flatMap(([type,names])=>names.split(' ').map(n=>{
+ const key=n.toLowerCase()
+ return {key,type,company:n.replace('Jobs','').replace('-',' ').replace('ScaleAI','Scale AI'),
+ url:type==='ashby'?'https://api.ashbyhq.com/posting-api/job-board/'+key+'?includeCompensation=true':'https://boards-api.greenhouse.io/v1/boards/'+key+'/jobs?content=true'}
+}))
+const tech='React Native|React|TypeScript|JavaScript|Angular|Vue|Node.js|Spring Boot|Java|Python|Go|Rust|Kotlin|Swift|Ruby|Rails|C++|C#|.NET|PostgreSQL|MySQL|SQL|MongoDB|Redis|GraphQL|REST|Next.js|AWS|Azure|GCP|Docker|Kubernetes|Kafka|Jenkins|CI/CD|Git|HTML|CSS|Tailwind|Figma|Django|Flask|Express|Terraform|Scala|PHP|Elasticsearch|Spark|Snowflake|Linux|Svelte|iOS|Android'.split('|')
+const esc=s=>s.replace(/[.*+?^$(){}|[\]\\]/g,'\\$&')
+const patterns=tech.map(t=>new RegExp('(?:^|[^\\w])'+({Go:'(?:Golang|Go(?=\\s*[,/]|\\s+programming))','Node.js':'node\\.?js',Vue:'Vue(?:\\.js)?',PostgreSQL:'Postgres(?:ql)?','Next.js':'next\\.?js'}[t]||esc(t))+'(?=$|[^\\w])','i'))
+export function skills(text){return tech.filter((_,i)=>patterns[i].test(text))}
+export function clean(s){
+ return String(s||'').replace(/&lt;/gi,'<').replace(/&gt;/gi,'>').replace(/&amp;/gi,'&')
+ .replace(/<(?:br|\/(?:p|li|div|h\d))\b[^>]*>/gi,'\n').replace(/<[^<>]*>/g,' ')
+ .replace(/&#(?:39|x27);|&rsquo;/gi,"'").replace(/&quot;/gi,'"').replace(/&nbsp;/gi,' ')
+ .replace(/[ \t]+/g,' ').replace(/ *\n\s*/g,'\n').trim()
+}
+export function validUrl(s){return typeof s==='string' && /^https:\/\/[a-z0-9.-]+\.[a-z]{2,}(?:\/[^\s<>"\\]*)?$/i.test(s)}
+const us=/\b(Boston|Cambridge,? MA|San Francisco|Bay Area|New York|NYC|Brooklyn|Manhattan|Seattle|Bellevue|Austin|Chicago|Denver|Dallas|Houston|Atlanta|Raleigh|San Diego|San Jose|Los Angeles|Irvine|Miami|Palo Alto|Mountain View|Sunnyvale|Menlo Park|Cupertino|Redwood City|San Mateo|Oakland|Philadelphia|Washington,? D\.?C|Portland,? OR|Salt Lake City|Phoenix|Santa Clara|Boulder|Nashville|Jersey City|Somerville,? MA|San Bruno|Tampa|Minneapolis|Charlotte|Arlington,? VA|Massachusetts|California|Washington State|Texas|Colorado|Virginia|New Jersey|Pennsylvania|United States|USA|U\.S\.?A?|US)\b/i
+const state=/,\s*(?:AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY|DC)\b/
+export function isUS(s){return us.test(s)||state.test(s)||/^(?:NY|MA|WA|SF)(?:$|[ ,])/i.test(s)}
+export function category(t){
+ if(/\b(?:intern(?:ship)?|manager|director|vice president|head of|principal|staff|distinguished|architect|fellow|lead|co[ -]?op|qa|test automation|sales engineer)\b/i.test(t))return ''
+ if(/front[ -]?end|web (?:developer|engineer)|ui (?:developer|engineer)|react developer/i.test(t))return 'Frontend'
+ if(/full[ -]?stack|product engineer/i.test(t)) return 'Full-stack'
+ if(/software (?:development )?(?:developer|engineer)|back[ -]?end (?:developer|engineer)|java developer|\bswe\b/i.test(t))return 'Software'
+ return ''
+}
+export function normalize(raw,src,now=Date.now()){
+ const a=src.type==='ashby'
+ const title=clean(raw.title).slice(0,130),group=category(title)
+ if(!group||raw.isListed===false)return null
+ const places=a?[raw,...(raw.secondaryLocations||[])].filter(x=>/^(US|USA|United States)$/i.test(x.address?.postalAddress?.addressCountry||x.address?.addressCountry)||isUS(x.location)).map(x=>x.location):[raw.location?.name].filter(isUS)
+ const location=clean(places.filter(Boolean).join(' · ')).slice(0,140)
+ const url=a?raw.jobUrl:raw.absolute_url
+ if(!location||!validUrl(url))return null
+ const published=Date.parse(a?raw.publishedAt:raw.first_published)
+ if(published>now+36e5||published<now-30*864e5)return null
+ const text=clean(raw.descriptionPlain||raw.content||raw.descriptionHtml)
+ const remote=raw.isRemote||raw.workplaceType==='Remote'||/\bremote\b/i.test(location+' '+title)
+ const mode=remote?'Remote':/hybrid/i.test(location+' '+text)||raw.workplaceType==='Hybrid'?'Hybrid':raw.workplaceType==='OnSite'?'On-site':'Unspecified'
+ const money=raw.compensation?.compensationTierSummary||text.match(/\$[\d,]{4,}(?:\.\d+)?\s*(?:-|–|—|to)\s*\$[\d,]{4,}/i)?.[0]
+ const lines=text.split(/\n|(?<=[.?!])\s+/).map(s=>s.trim()).filter(s=>s.length>=18&&s.length<360)
+ const evidence=lines.filter(s=>/\d+\+?\s*(?:years?|yrs?)|proficien|you (?:will|have)|build |develop |experience (?:with|in)|working (?:with|on)/i.test(s)).slice(0,4)
+ const visa=lines.find(s=>/sponsor(?:ship|ing)?\b|work authorization|H-?1B/i.test(s))||''
+ const id=src.key+'-'+String(raw.id||url.split(/[/?]/).filter(Boolean).pop()).slice(0,72)
+ return {id,title,group,company:src.company,location,mode,url,published:published||0,source:src.type,
+ senior:/\bsenior\b|\bsr\b|level [45]|\bIV\b/i.test(title),skills:skills(text.replace(new RegExp(esc(src.company),'gi'),' ')).slice(0,18),
+ pay:clean(money).slice(0,125),evidence,visa}
+}
+export function orderJobs(items,limit=160){
+ const map=new Map()
+ for(const j of items.filter(Boolean)){
+   const key=j.url.split('?')[0]+'|'+(j.url.match(/[?&](?:gh_jid|job_id|id)=([^&]+)/i)?.[1]||'')
+   if(!map.has(key))map.set(key,j)
+ }
+ const all=[...map.values()].sort((a,b)=>b.published-a.published)
+ const mid=all.filter(j=>!j.senior),senior=all.filter(j=>j.senior)
+ const n=Math.min(senior.length,Math.max(Math.floor(limit*.17),limit-mid.length))
+ return mid.slice(0,limit-n).concat(senior.slice(0,n)).sort((a,b)=>b.published-a.published)
+}
+export function matched(job,resume){
+ const profile=new Set(skills(resume))
+ return job.skills.filter(t=>profile.has(t))
+}
+const bullet=/^\s*[-•▪–*]\s*/
+export function tailor(resume,job,focus='',short=false){
+ if(!resume.trim())return ''
+ const common=matched(job,resume)
+ const rank=s=>(focus&&s.toLowerCase().includes(focus.toLowerCase())?100:0)+skills(s).filter(t=>common.includes(t)).length
+ const rows=resume.trim().split(/\r?\n/)
+ const out=[]
+ for(let i=0;i<rows.length;){
+   let row=rows[i++].trimEnd()
+   if(bullet.test(row)){
+     let block=[row]
+     while(i<rows.length&&bullet.test(rows[i]))block.push(rows[i++])
+     out.push(...block.sort((a,b)=>rank(b)-rank(a)).slice(0,short?2:block.length))
+   }else if(/^.{0,40}\b(?:skills|languages|frameworks|technologies|tools|databases|platforms|cloud|libraries|frontend|backend)\s*:/i.test(row)&&row.includes(',')){
+     const [label,...rest]=row.split(':')
+     const vals=rest.join(':').split(',').map(t=>t.trim()).filter(Boolean)
+     out.push(label+': '+vals.sort((a,b)=>rank(b)-rank(a)).slice(0,short?8:vals.length).join(', '))
+   }else out.push(row)
+ }
+ if(common.length&&!out.some(x=>/^Relevant skills:/i.test(x))){
+   const where=out.findIndex(x=>!x.trim())
+   out.splice(where>0&&where<6?where:1,0,'Relevant skills: '+common.sort((a,b)=>rank(b)-rank(a)).slice(0,short?4:7).join(', '))
+ }
+ return out.join('\n')
+}
+export function edit(text,job,request,master){
+ const s=request.trim(),lower=s.toLowerCase()
+ const swap=s.match(/^(?:please )?(?:replace|change)\s+["“]?(.+?)["”]?\s+(?:with|to)\s+["“]?(.+?)["”]?$/i)
+ const focus=s.match(/(?:emphasize|prioritize|highlight|focus on|lead with|move)\s+(.+?)(?:\s+(?:to the top|first|more))?[.!]?$/i)
+ let result=text,reply=''
+ if(swap)result=text.replace(new RegExp(esc(swap[1]),'gi'),()=>swap[2])
+ else if(/^(?:reset|start over|regenerate)/i.test(s))result=tailor(master,job)
+ else if(/shorter|shorten|concise|one page|trim|condense/.test(lower))result=tailor(text,job,'',true)
+ else if(focus){
+   if(!text.toLowerCase().includes(focus[1].toLowerCase()))reply='I couldn’t find that in this draft. Add a verified example in the editor first.'
+   else result=tailor(text,job,focus[1])
+ }else if(/^(remove|drop|delete) /i.test(s)){
+   let target=s.replace(/^(remove|drop|delete) (?:the )?/i,'').replace(/[.!]$/,'')
+   if(/^summary$/i.test(target))result=text.replace(/^(?:professional )?summary\s*:?[^\n]*\n(?:[^\n]+\n)*/im,'')
+   else if(/^relevant skills$/i.test(target))result=text.replace(/^Relevant skills:.*\n?/im,'')
+   else result=text.split('\n').filter(x=>!bullet.test(x)||!x.toLowerCase().includes(target.toLowerCase())).join('\n')
+ }else if(/^(?:add|append)(?: a)? bullet[: ]+/i.test(s)){
+   const item=s.replace(/^(?:add|append)(?: a)? bullet[: ]+/i,'').trim()
+   if(item&&text.split('\n').some(x=>bullet.test(x)))result=text.replace(/^[-•▪–*] .+$/m,x=>x+'\n• '+item)
+   else reply='Select the right role in the editor and type the new bullet there.'
+ }else if(/match|skills|missing|gap|compare|fit/.test(lower)){
+   const has=matched(job,text)
+   reply='In both: '+(has.join(', ')||'no matching keywords')+'. Posting only: '+(job.skills.filter(t=>!has.includes(t)).join(', ')||'none identified')+'. Include only skills you have used.'
+ }else reply='Try “Highlight React”, “Make it shorter”, “Replace X with Y”, “Remove summary”, “Compare skills” or “Reset”. You can edit any line directly.'
+ return {result,reply:reply||(result===text?'No matching changes. Try an exact phrase.':'I prepared an edit. Review it before saving.')}
+}

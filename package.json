@@ -1,0 +1,13 @@
+{
+  "name": "rolewatch",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "engines": {"node": ">=22.16"},
+  "scripts": {"test": "node --test *.test.mjs", "build": "node build.mjs", "scan": "node scan.mjs"},
+  "dependencies": {
+    "react": "19.2.4", "react-dom": "19.2.4", "lucide-react": "1.31.0",
+    "pdfjs-dist": "5.7.284", "fflate": "0.8.3"
+  },
+  "devDependencies": {"esbuild": "0.28.0"}
+}
