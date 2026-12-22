@@ -1,13 +1,34 @@
 const deny =
-  /automated|virtual recruiter|recruiting bot|automatically|AI recruiter|electronic assistant|messages? from|contact(?:ed)? (?:you|by)|we (?:may|will) (?:email|reach out)|emails? (?:from|will)|received? (?:an |any )?(?:email|message)|will come from|look out for|suspicious|accommodat|accessibility|disabilit|privacy|fraud|abuse|phishing|security concern|no[._-]?reply|do not (?:contact|send|email)|will not (?:accept|respond)|equal opportunity|agenc(?:y|ies)|support@|reporting@|unsubscribe|ineligible|no unsolicited/i
+  /automated|virtual recruiter|recruiting bot|automatically|AI recruiter|electronic assistant|messages? from|contact(?:ed)? (?:you\b|by\b)|we (?:may|will) (?:email|reach out)|emails? (?:from|will)|received? (?:an |any )?(?:email|message)|will come from|look out for|suspicious|accommodat|accessibility|disabilit|privacy|fraud|abuse|phishing|security concern|no[._-]?reply|(?:do not|don['’]t|never|refrain from) (?:directly )?(?:contact|reach(?:ing)? out|send|email|apply)|chat[ -]?bot|\b(?:ethics|compliance)@|complaints?|\bsend (?:you|candidates?)\b|will not (?:accept|respond)|equal opportunity|agenc(?:y|ies)|support@|reporting@|unsubscribe|ineligible|no unsolicited/i
 const hiring =
   /hiring manager|recruit(?:er|ment|ing)|talent (?:acquisition|partner|team)|job (?:application|inquir)|apply (?:by|via)|to apply|(?:send|email).{0,42}(?:résumé|resume|cv)|(?:contact|reach out).{0,60}(?:role|position|job|application)/i
 const human =
   /hiring manager|your recruiter|our recruiter|recruiter[:,]|talent (?:partner|acquisition)|connect with .{0,52}recruiter|reach out to [^@]+recruiter/i
+const notName =
+  /\b(?:manager|hiring|team|role|contact|talent|recruiter|recruiting|your|please|email|experience|interview|interviews|phone|screen|screening|assessment|panel|discussion|call|round|stage|process|video|review|meeting|conversation|introduction|reach|out|step|next)\b/i
+const addresses = (text) =>
+  new Set(
+    (String(text || '').match(/\b[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}\b/gi) || [])
+      .map((address) => address.toLowerCase()),
+  )
+
+// A visible email and the target of its mailto link must agree.
+function conflictingAddresses(blocks) {
+  const blocked = new Set()
+  for (const block of blocks) {
+    if (!/mailto:/i.test(block)) continue
+    const values = addresses(block)
+    if (values.size > 1 || deny.test(block)) {
+      for (const value of values) blocked.add(value)
+    }
+  }
+  return blocked
+}
 export function isRecruitingInvite(text) {
   const clean = String(text || '').replace(/[^ @]+@[^ ]+/g, ' ')
   return (
     !deny.test(text) &&
+    addresses(text).size <= 1 &&
     hiring.test(clean) &&
     /\b(?:contact|reach out|send|email (?:us|our|me|your)|apply by|apply via|to apply|questions|inquiries|application[s]? to)\b/i.test(
       clean,
@@ -16,7 +37,11 @@ export function isRecruitingInvite(text) {
 }
 export function verifiedContact(c = {}) {
   const out = { ...c }
-  if (!isRecruitingInvite(c.mailEvidence)) {
+  const listed = addresses(c.mailEvidence)
+  if (
+    !isRecruitingInvite(c.mailEvidence) ||
+    (listed.size > 0 && !listed.has(String(c.email).toLowerCase()))
+  ) {
     delete out.email
     delete out.mailEvidence
   }
@@ -24,7 +49,12 @@ export function verifiedContact(c = {}) {
     delete out.linkedin
     delete out.profileEvidence
   }
-  if (deny.test(c.nameEvidence)) {
+  if (
+    !c.person ||
+    deny.test(c.nameEvidence) ||
+    notName.test(c.person) ||
+    !c.nameEvidence?.includes(c.person)
+  ) {
     delete out.person
     delete out.role
     delete out.nameEvidence
@@ -44,6 +74,13 @@ export function contacts(raw, text) {
     /&(?:lt|gt|quot|amp);/g,
     (x) => ({ '&lt;': '<', '&gt;': '>', '&quot;': '"', '&amp;': '&' })[x],
   )
+  const blocks = decoded.split(/<\/(?:p|li|div)>|<br\s*\/?>|\n/i)
+  const blocked = conflictingAddresses(blocks)
+  for (const line of lines) {
+    if (line.includes('@') && ignore.test(line)) {
+      for (const value of addresses(line)) blocked.add(value)
+    }
+  }
   const team = lines
     .map(
       (line) =>
@@ -63,7 +100,8 @@ export function contacts(raw, text) {
     if (
       person &&
       person.split(' ').every((w) => /^[A-Z]/.test(w)) &&
-      !/manager|hiring|team|role|contact|talent|recruit|your|please|email|experience/i.test(person)
+      !notName.test(person) &&
+      (!found.person || (!found.email && mail && isRecruitingInvite(line)))
     ) {
       found.person = person
       found.role = name[0]
@@ -72,7 +110,7 @@ export function contacts(raw, text) {
         .trim()
       found.nameEvidence = line.slice(0, 285)
     }
-    if (mail && !found.email && isRecruitingInvite(line)) {
+    if (mail && !blocked.has(mail.toLowerCase()) && !found.email && isRecruitingInvite(line)) {
       found.email = mail
       found.mailEvidence = line.slice(0, 285)
     }
@@ -82,10 +120,9 @@ export function contacts(raw, text) {
       found.profileEvidence = line.slice(0, 285)
     }
   }
-  const blocks = decoded.split(/<\/(?:p|li|div)>|<br\s*\/?>|\n/i)
   for (const block of blocks) {
     if (block.length > 850 || ignore.test(block) || !hiring.test(block)) continue
-    const email = block.match(/href=["']mailto:([a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,})/i)?.[1]
+    const email = block.match(/href=["']mailto:([a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,})(?=[?"'])/i)?.[1]
     const linkedin = block.match(
       /href=["'](https:\/\/(?:www\.)?linkedin\.com\/in\/[\w%.-]+\/?)[?"']/i,
     )?.[1]
@@ -94,7 +131,7 @@ export function contacts(raw, text) {
       .replace(/\s+/g, ' ')
       .trim()
       .slice(0, 285)
-    if (email && !found.email && isRecruitingInvite(evidence)) {
+    if (email && !blocked.has(email.toLowerCase()) && !found.email && isRecruitingInvite(evidence)) {
       found.email = email
       found.mailEvidence = evidence
     }
@@ -109,7 +146,13 @@ export function outreach(j, master, overlap) {
   const c = verifiedContact(j.contacts),
     name = master.split('\n')[0].trim().slice(0, 60)
   const focus = overlap.slice(0, 3).join(', ')
-  const to = c.person?.split(' ')[0] || 'there'
+  // The manager and the recruiter accepting messages can be different people.
+  const greet = (evidence) => {
+    if (!c.person || !evidence?.includes(c.person)) return 'there'
+    const roles = evidence.match(/\b(?:recruiter|hiring manager|talent partner)\b/gi)
+    return roles?.length === 1 ? c.person.split(' ')[0] : 'there'
+  }
+  const to = greet(c.email ? c.mailEvidence : c.nameEvidence)
   const topic = c.team ? 'the ' + c.team : 'the team'
   const subject = 'Interest in ' + j.title + ' at ' + j.company
   const intro = focus ? 'My experience includes ' + focus + '. ' : ''
@@ -128,7 +171,7 @@ export function outreach(j, master, overlap) {
     j.url +
     '\n\nThank you,\n' +
     name
-  const greeting = 'Hi ' + to + ', '
+  const greeting = 'Hi ' + greet(c.linkedin ? c.profileEvidence : c.nameEvidence) + ', '
   const role = 'I’m interested in the ' + j.title + ' role at ' + j.company + '. '
   const question = 'Who would be best to ask about ' + topic + '?'
   const note = [
