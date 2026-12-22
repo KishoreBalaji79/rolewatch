@@ -1,4 +1,5 @@
 import { docx, csv } from './documents.mjs'
+import { resumePDF } from './resume-pdf.mjs'
 import { fromAlert, postingKey } from './sources.mjs'
 import { contacts, outreach, verifiedContact } from './outreach.mjs'
 import React, { useState as state, useEffect as effect, useRef as ref } from 'react'
@@ -315,6 +316,22 @@ function Editor({ j, p, r, busy, save, close }) {
     [messages, chat] = state([]),
     [ai, pending] = state(false),
     [copy, setCopy] = state('')
+  const [pdfNotice, reportPDF] = state('')
+  effect(() => reportPDF(''), [text])
+  function exportPDF() {
+    try {
+      const { bytes, pages } = resumePDF(text)
+      download(safeName(j.company) + '-resume.pdf', bytes, 'application/pdf')
+      reportPDF(
+        'PDF ready · ' +
+          pages +
+          (pages === 1 ? ' page' : ' pages') +
+          '. Check the file before applying.',
+      )
+    } catch (error) {
+      reportPDF(error.message)
+    }
+  }
   const chatEnd = ref()
   effect(() => {
     chatEnd.current?.scrollIntoView({ block: 'nearest' })
@@ -435,9 +452,10 @@ function Editor({ j, p, r, busy, save, close }) {
               Word
             </Btn>
             <Btn onClick={() => download(safeName(j.company) + '-resume.txt', text)}>TXT</Btn>
-            <Btn icon={FileText} onClick={print}>
-              Print / PDF
+            <Btn icon={FileText} disabled={!text.trim()} onClick={exportPDF}>
+              PDF
             </Btn>
+            <Btn onClick={print}>Print</Btn>
             <Btn
               kind="primary"
               icon={Save}
@@ -447,6 +465,7 @@ function Editor({ j, p, r, busy, save, close }) {
               Save draft
             </Btn>
           </div>
+          {pdfNotice && <small role="status">{pdfNotice}</small>}
         </div>
         <aside className="assistant">
           <h3>
@@ -841,7 +860,8 @@ function App() {
     [checking, check] = state(false),
     [notice, toast] = state(''),
     [error, fail] = state(''),
-    [mobile, open] = state(false)
+    [mobile, open] = state(false),
+    [filtersOpen, expandFilters] = state(false)
   const timer = ref(),
     first = ref(true),
     [incoming, inbound] = state(null)
@@ -996,6 +1016,12 @@ function App() {
     level = 'Early & mid',
     sort = 'Newest',
   } = filters
+  const filterCount = [
+    group !== 'All roles',
+    mode !== 'All work types',
+    age !== 'Any date',
+    level !== 'All levels',
+  ].filter(Boolean).length
   const filtered = all.filter(
     (j) =>
       (tab !== 'Inbox' ||
@@ -1190,13 +1216,24 @@ function App() {
             <input
               type="search"
               aria-label="Search jobs"
-              placeholder="Role, company, city or skill"
+              placeholder="Search jobs"
+              title="Search by title, company, city, skill or hiring team"
               value={q}
               onChange={(e) => search(e.target.value)}
             />
           </label>
           {tab === 'Inbox' && (
-            <div className="options">
+            <button
+              className={'filterControl ' + (filtersOpen ? 'tinted' : '')}
+              aria-expanded={filtersOpen}
+              aria-controls="filters"
+              onClick={() => expandFilters(!filtersOpen)}
+            >
+              <SlidersHorizontal size={16} /> Filters{filterCount > 0 ? ' · ' + filterCount : ''}
+            </button>
+          )}
+          {tab === 'Inbox' && (
+            <div id="filters" className={'options ' + (filtersOpen ? 'expanded' : '')}>
               {filter('group', 'Role', ['All roles', 'Full-stack', 'Frontend', 'Software'], group)}
               {filter(
                 'mode',
@@ -1214,18 +1251,25 @@ function App() {
               <Btn
                 icon={SlidersHorizontal}
                 disabled={busy}
-                onClick={() => save({ ...p, filters }, 'Default filters saved')}
+                onClick={() =>
+                  save({ ...p, filters }, 'Default filters saved', () => expandFilters(false))
+                }
               >
                 Save filters
               </Btn>
+              <button className="filterClear" onClick={() => setFilters({ level: 'All levels' })}>
+                Clear filters
+              </button>
             </div>
           )}
           <Btn
-            kind="plain"
+            kind="plain hiddenJobs"
+            aria-label={tab === 'Hidden' ? 'Back to inbox' : 'Hidden jobs'}
+            title={tab === 'Hidden' ? 'Back to inbox' : 'Hidden jobs'}
             icon={tab === 'Hidden' ? Inbox : EyeOff}
             onClick={() => change(tab === 'Hidden' ? 'Inbox' : 'Hidden')}
           >
-            {tab === 'Hidden' ? 'Inbox' : 'Hidden'}
+            <span>{tab === 'Hidden' ? 'Inbox' : 'Hidden'}</span>
           </Btn>
         </section>
         <div className="board">

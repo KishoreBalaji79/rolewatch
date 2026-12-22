@@ -447,3 +447,44 @@ test('manual applications persist separately from feed and updating master keeps
   assert.equal(actual.outreach.note, 'Sample')
   assert.equal(actual.status, 'Saved')
 })
+
+import { resumePDF } from './resume-pdf.mjs'
+const textWidth = (text, size, bold) => text.length * size * (bold ? 0.61 : 0.53)
+test('PDF has selectable text with correct object offsets and escaped user content', () => {
+  const { bytes, pages } = resumePDF(
+    'Example D\nEXPERIENCE\n• Built React tooling (A & B) — 30% faster.',
+    textWidth,
+  )
+  const source = new TextDecoder().decode(bytes)
+  assert.match(source, /^%PDF-1\.4/)
+  assert.ok(source.endsWith('%%EOF\n'))
+  assert.equal(pages, 1)
+  assert.ok(source.includes(Buffer.from('Built React tooling').toString('hex')))
+  const xref = Number(source.match(/startxref\n(\d+)/)[1])
+  const entries = source.slice(xref).split('trailer')[0].trimEnd().split('\n')
+  assert.equal(entries[0], 'xref')
+  entries
+    .slice(3)
+    .forEach((line, i) =>
+      assert.ok(source.slice(Number(line.slice(0, 10))).startsWith(i + 1 + ' 0 obj\n')),
+    )
+  assert.throws(() => resumePDF('名', textWidth), /Print/)
+})
+test('PDF paginates long documents and wraps unbroken URLs without cutting off text', () => {
+  const { bytes, pages } = resumePDF(
+    'Alex Smith\n\nEXPERIENCE\n' +
+      '• Built private applications for product teams.\n'.repeat(88) +
+      'https://example.org/' +
+      'a'.repeat(320) +
+      '\nEnding line',
+    textWidth,
+  )
+  const source = new TextDecoder().decode(bytes)
+  assert.ok(pages > 1)
+  assert.equal(source.match(/\/Type \/Page\b/g).length, pages)
+  for (const [, baseline, hex] of source.matchAll(/(\d+) Td <([a-f0-9]+)> Tj/g)) {
+    assert.ok(Number(baseline) >= 38 && Number(baseline) < 750)
+    assert.ok(hex.length < 200)
+  }
+  assert.ok(source.includes(Buffer.from('Ending line').toString('hex')))
+})

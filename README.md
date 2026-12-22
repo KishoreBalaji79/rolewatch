@@ -29,5 +29,5 @@ For personal configuration set `PRIVATE_PROFILE` to a local JSON file outside th
 
 ## Data and operations
 
-Uploaded files are parsed in the browser. Only the text you save is persisted. Use a text-based PDF, DOCX, Markdown or TXT. Verify the imported layout. Use Word for an editable résumé, Print / PDF for a print copy or TXT for a plain-text version. Back up your private job tracker with the CSV and JSON downloads in Job monitor. For mobile alerts, enable ChatGPT notifications on your phone. Review failed triggers and storage use in Apps Script. The app limits compressed profile size to allow room for an atomic update.
+Uploaded files are parsed in the browser. Only the text you save is persisted. Use a text-based PDF, DOCX, Markdown or TXT. Verify the imported layout. Use Word for an editable résumé, PDF for a one-click Letter-size file with selectable text, Print for system fonts and additional scripts, or TXT for plain text. The direct PDF exporter uses standard Helvetica and prompts you to print if any characters fall outside its font coverage. Back up your private job tracker with the CSV and JSON downloads in Job monitor. For mobile alerts, enable ChatGPT notifications on your phone. Review failed triggers and storage use in Apps Script. The app limits compressed profile size to allow room for an atomic update.
 

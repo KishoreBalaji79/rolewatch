@@ -1212,3 +1212,74 @@ a[aria-disabled='true'] {
     font-size: 12px;
   }
 }
+.filterControl,
+.filterClear {
+  display: none;
+}
+@media (max-width: 820px) {
+  .filterControl {
+    display: inline-flex;
+    min-height: 44px;
+    padding: 10px 12px;
+  }
+  .filterClear {
+    display: inline-flex;
+  }
+  .filters .search {
+    min-width: 0;
+    flex: 1;
+  }
+  .filters .search input {
+    padding-right: 5px;
+  }
+  .filters .hiddenJobs {
+    min-width: 42px;
+    min-height: 44px;
+    padding: 9px;
+  }
+  .filters .options {
+    display: none;
+  }
+  .filters .options.expanded {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+    padding: 11px 0 4px;
+    overflow: visible;
+  }
+  .filters .options.expanded .select {
+    min-width: 0;
+  }
+  .filters .options select {
+    font-size: 16px;
+    padding-left: 10px;
+    padding-right: 25px;
+    min-height: 44px;
+  }
+  .filters .select svg {
+    right: 6px;
+  }
+  .filters .options button {
+    padding: 8px;
+    min-height: 44px;
+  }
+}
+@media (max-width: 510px) {
+  .filters .hiddenJobs span {
+    display: none;
+  }
+}
+@media (max-width: 366px) {
+  .filterControl svg {
+    display: none;
+  }
+  .filters .search svg {
+    left: 8px;
+  }
+  .filters .search input {
+    padding-left: 31px;
+  }
+  .filters .options select {
+    font-size: 14px;
+  }
+}
