@@ -488,3 +488,38 @@ test('PDF paginates long documents and wraps unbroken URLs without cutting off t
   }
   assert.ok(source.includes(Buffer.from('Ending line').toString('hex')))
 })
+
+import { pdfLines } from './resume-pdf.mjs'
+test('PDF import works in WebKit without an async iterator and joins split items across chunks', async () => {
+  let released = false
+  const results = [
+    {
+      value: {
+        items: [
+          { str: 'Alex ' },
+          { str: 'Example', hasEOL: true },
+          { str: '•' },
+          { str: ' ' },
+          { str: 'Re' },
+        ],
+      },
+    },
+    { value: { items: [{ str: 'act' }, { str: ' projects', hasEOL: true }, { str: 'End' }] } },
+    { done: true },
+  ]
+  const reader = {
+    read: async () => results.shift(),
+    releaseLock: () => {
+      released = true
+    },
+  }
+  const page = { streamTextContent: () => ({ getReader: () => reader }) }
+  assert.deepEqual(await pdfLines(page), ['Alex Example', '• React projects', 'End'])
+  assert.ok(released)
+  released = false
+  reader.read = async () => {
+    throw Error('bad content')
+  }
+  await assert.rejects(pdfLines(page), /bad content/)
+  assert.ok(released)
+})

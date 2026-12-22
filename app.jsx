@@ -1,5 +1,5 @@
 import { docx, csv } from './documents.mjs'
-import { resumePDF } from './resume-pdf.mjs'
+import { pdfLines, resumePDF } from './resume-pdf.mjs'
 import { fromAlert, postingKey } from './sources.mjs'
 import { contacts, outreach, verifiedContact } from './outreach.mjs'
 import React, { useState as state, useEffect as effect, useRef as ref } from 'react'
@@ -117,18 +117,11 @@ async function importFile(file) {
         stage = 'reading page ' + i
         const page = await doc.getPage(i)
         stage = 'extracting text on page ' + i
-        const { items } = await page.getTextContent()
-        let line = ''
-        for (const item of items) {
-          if (typeof item.str !== 'string') continue
-          line += item.str
-          if (item.hasEOL) {
-            lines.push(line.trim())
-            line = ''
-          }
+        try {
+          for (const line of await pdfLines(page)) lines.push(line)
+        } finally {
+          page.cleanup()
         }
-        if (line.trim()) lines.push(line.trim())
-        page.cleanup()
       }
       return lines.join('\n').trim()
     } catch (error) {

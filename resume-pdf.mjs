@@ -171,3 +171,32 @@ export function resumePDF(value, measure = fontMetrics()) {
   }
   return { bytes: serialize(pages), pages: pages.length }
 }
+
+// Some WebKit versions support stream readers but not asynchronous stream iteration.
+// Consume each chunk through a reader and retain incomplete lines across chunks.
+export async function pdfLines(page) {
+  const reader = page.streamTextContent().getReader()
+  const lines = []
+  let text = ''
+  let chars = 0
+  try {
+    for (;;) {
+      const { value, done } = await reader.read()
+      if (done) break
+      for (const item of value.items) {
+        if (typeof item.str !== 'string') continue
+        chars += item.str.length
+        if (chars > 80000) throw Error('This page has too much text. Paste a shorter résumé.')
+        text += item.str
+        if (item.hasEOL) {
+          lines.push(text.trim())
+          text = ''
+        }
+      }
+    }
+  } finally {
+    reader.releaseLock()
+  }
+  if (text.trim()) lines.push(text.trim())
+  return lines
+}
