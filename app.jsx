@@ -202,29 +202,35 @@ function Import({ p, save, close, busy }) {
   const [text, set] = state(p.master),
     [error, err] = state(''),
     [reading, read] = state(false)
+  function requestClose() {
+    if (!busy && (text === p.master || confirm('Discard unsaved résumé changes?'))) close()
+  }
   async function upload(e) {
-    const f = e.target.files[0]
-    if (!f) return
+    const input = e.target
+    const f = input.files[0]
+    if (!f || busy || reading) return
     err('')
     read(true)
     try {
       const val = await importFile(f)
       if (!val.trim()) throw Error('No selectable text. Try pasting the text instead.')
+      // A slow import may finish after the dialog was closed.
+      if (input.isConnected === false) return
+      if (
+        text !== p.master &&
+        text !== val &&
+        !confirm('Replace unsaved résumé edits with the imported text?')
+      ) return
       set(val)
     } catch (x) {
       err('Import failed. ' + x.message + ' You can paste the text below.')
     } finally {
       read(false)
-      e.target.value = ''
+      input.value = ''
     }
   }
   return (
-    <Sheet
-      title="My résumé"
-      close={() => {
-        if (text === p.master || confirm('Discard unsaved résumé changes?')) close()
-      }}
-    >
+    <Sheet title="My résumé" close={requestClose}>
       <div className="pad flow">
         <p>
           {!p.reviewed && text
@@ -234,10 +240,11 @@ function Import({ p, save, close, busy }) {
         </p>
         <label className="upload">
           {reading ? <Spinner /> : <Upload size={18} />} Import PDF, DOCX or TXT
-          <input type="file" accept=".pdf,.docx,.txt,.md" onChange={upload} disabled={reading} />
+          <input type="file" accept=".pdf,.docx,.txt,.md" onChange={upload} disabled={busy || reading} />
         </label>
         <textarea
           className="master"
+          readOnly={busy || reading}
           value={text}
           placeholder="Paste your résumé here"
           aria-label="Master résumé"
@@ -248,7 +255,7 @@ function Import({ p, save, close, busy }) {
           {text.length.toLocaleString()} / 24,000 characters · Stored under your Google account
         </small>
         <div className="actions">
-          <Btn kind="plain" onClick={close}>
+          <Btn kind="plain" disabled={busy} onClick={requestClose}>
             Cancel
           </Btn>
           <Btn
