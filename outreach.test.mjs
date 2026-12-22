@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { contacts, verifiedContact, outreach } from './outreach.mjs'
+import { contacts, verifiedContact, outreach, emailLink } from './outreach.mjs'
 import { clean, normalize } from './matching.mjs'
 
 const extract = (raw) => contacts(raw, clean(raw))
@@ -86,4 +86,26 @@ test('conflicting instructions suppress the address and multiple roles get neutr
   const mixed = extract('Hiring manager Jane Doe works with our recruiter John Smith at jobs@example.org for job inquiries.')
   assert.equal(mixed.email, 'jobs@example.org')
   assert.match(draft(mixed).email, /^Hi there,/)
+})
+
+test('split emoji in listing fields do not break LinkedIn or email drafts', () => {
+  const title = ('X'.repeat(129) + '🌐').slice(0, 130)
+  const role = { company: 'Company\udfff', group: 'Web', title, url: 'https://example.org/' }
+  const result = outreach(role, 'Example', [])
+  for (const link of [result.search, result.teamSearch]) {
+    assert.match(new URL(link).searchParams.get('keywords'), /^Company� /)
+  }
+  const link = new URL(emailLink('jobs+team@example.org', result.subject, result.email + ' 🌐'))
+  assert.match(link.searchParams.get('subject'), /X� at Company�/)
+  assert.ok(link.searchParams.get('body').endsWith(' 🌐'))
+  assert.equal(result.subject.includes(title), true)
+})
+
+test('recipient, subject and message remain separate in a draft link', () => {
+  const href = emailLink('jobs%2Cteam@example.org', 'Hi\r\n&cc=extra', 'A & B\n#? 🌿')
+  assert.ok(href.startsWith('mailto:jobs%252Cteam@example.org?'))
+  assert.deepEqual([...new URL(href).searchParams], [
+    ['subject', 'Hi  &cc=extra'],
+    ['body', 'A & B\n#? 🌿'],
+  ])
 })

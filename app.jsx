@@ -1,7 +1,8 @@
+import { baseline, readDraft, releaseDraft, stageDraft } from './drafts.mjs'
 import { docx, csv } from './documents.mjs'
 import { pdfLines, resumePDF } from './resume-pdf.mjs'
 import { fromAlert, postingKey } from './sources.mjs'
-import { contacts, outreach, verifiedContact } from './outreach.mjs'
+import { contacts, outreach, verifiedContact, emailLink } from './outreach.mjs'
 import React, { useState as state, useEffect as effect, useRef as ref } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
@@ -675,27 +676,26 @@ function Info({ data, close, refresh, busy }) {
     </Sheet>
   )
 }
-function Outreach({ j, master, common, record, r, busy }) {
-  const c = verifiedContact(j.contacts),
-    defaults = outreach(j, master, common)
-  const [isMail, toggle] = state(true),
-    [message, type] = state(r?.outreach?.message ?? defaults.email),
-    [note, editNote] = state(r?.outreach?.note ?? defaults.note),
-    [feedback, set] = state('')
-  const [destination, to] = state(
-      r?.outreach?.destination === j.contacts?.email && !c.email
-        ? ''
-        : (r?.outreach?.destination ?? c.email ?? ''),
-    ),
-    [subject, setSubject] = state(r?.outreach?.subject ?? defaults.subject)
+function Outreach({ j, master, common, record, r, busy, pending, setDrafts, choose, saveError }) {
+  const c = verifiedContact(j.contacts)
+  const defaults = outreach(j, master, common)
+  const base = baseline(j, c, defaults, r)
+  const [isMail, toggle] = state(pending?.isMail ?? true)
+  const [feedback, set] = state('')
+  const { values, conflicts } = readDraft(pending, base, !!r)
+  const { message, note, destination, subject } = values
+  const conflict = conflicts.length > 0
+  function editField(field, value) {
+    set('')
+    choose(j.id)
+    setDrafts((drafts) => stageDraft(drafts, j, base, field, value, isMail, !!r))
+  }
+  function clearDraft() {
+    setDrafts((drafts) => releaseDraft(drafts, j.id, pending))
+    set('')
+  }
   const address = /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(destination) ? destination : ''
-  const mailto =
-    'mailto:' +
-    address +
-    '?subject=' +
-    encodeURIComponent(subject.replace(/\r|\n/g, ' ')) +
-    '&body=' +
-    encodeURIComponent(message)
+  const mailto = emailLink(address, subject, message)
   const profile = /^https:\/\/(?:www\.)?linkedin\.com\/in\/[a-z0-9%._-]+\/?$/i.test(c.linkedin)
     ? c.linkedin
     : null
@@ -792,14 +792,16 @@ function Outreach({ j, master, common, record, r, busy }) {
             maxLength={240}
             value={destination}
             aria-label="Recipient email"
-            onChange={(e) => to(e.target.value.trim())}
+            readOnly={busy}
+            onChange={(e) => editField('destination', e.target.value.trim())}
             placeholder="Recipient email (optional)"
           />
           <input
             maxLength={220}
             aria-label="Email subject"
             value={subject}
-            onChange={(e) => setSubject(e.target.value)}
+            readOnly={busy}
+            onChange={(e) => editField('subject', e.target.value)}
           />
         </>
       )}
@@ -809,7 +811,8 @@ function Outreach({ j, master, common, record, r, busy }) {
         id="letter"
         aria-label="Outreach draft"
         value={isMail ? message : note}
-        onChange={(e) => (isMail ? type : editNote)(e.target.value)}
+        readOnly={busy}
+        onChange={(e) => editField(isMail ? 'message' : 'note', e.target.value)}
       />
       {!isMail && (
         <small>
@@ -819,15 +822,22 @@ function Outreach({ j, master, common, record, r, busy }) {
             : 'Review your invitation before sending.'}
         </small>
       )}
-      {isMail && !!destination && !address && (
-        <small role="alert">Enter a complete email address or leave the recipient blank.</small>
+      {pending && saveError}
+      {conflict && (
+        <small role="alert">
+          Saved text or job details changed while you were editing. Copy your edits, then discard
+          this draft to review the latest version.
+        </small>
+      )}
+      {!!destination && !address && (
+        <small role="alert">Check the recipient in Email or leave the address blank.</small>
       )}
       <div className="line wrap">
         {isMail ? (
           <a
             className="button primary"
-            aria-disabled={!!destination && !address}
-            href={!!destination && !address ? undefined : mailto}
+            aria-disabled={conflict || (!!destination && !address)}
+            href={conflict || (!!destination && !address) ? undefined : mailto}
             target="_blank"
             rel="noreferrer"
           >
@@ -836,7 +846,8 @@ function Outreach({ j, master, common, record, r, busy }) {
         ) : (
           <a
             className="button primary"
-            href={profile || defaults.search}
+            aria-disabled={conflict}
+            href={conflict ? undefined : profile || defaults.search}
             target="_blank"
             rel="noreferrer"
           >
@@ -848,18 +859,28 @@ function Outreach({ j, master, common, record, r, busy }) {
         </Btn>
         <Btn
           icon={Save}
-          disabled={busy || (!address && !!destination)}
+          disabled={busy || conflict || (!address && !!destination)}
           onClick={() =>
-            record(j, { outreach: { message, note, destination, subject } }, () =>
-              set('Outreach saved with this job.'),
-            )
+            record(j, { outreach: values }, () => {
+              clearDraft()
+              set('Outreach saved with this job.')
+            })
           }
         >
           Save outreach
         </Btn>
+        {pending && (
+          <Btn disabled={busy} onClick={() => {
+            if (confirm('Discard unsaved outreach for this job?')) clearDraft()
+          }}>
+            Discard edits
+          </Btn>
+        )}
       </div>
       <small>
-        {feedback || 'Draft only. Confirm the recipient and edit your message before sending.'}
+        {feedback || (pending
+          ? 'Unsaved in this tab. Save outreach before reloading or closing.'
+          : 'Draft only. Confirm the recipient and edit your message before sending.')}
       </small>
     </section>
   )
@@ -878,6 +899,18 @@ function App() {
     [error, fail] = state(''),
     [mobile, open] = state(false),
     [filtersOpen, expandFilters] = state(false)
+  const [drafts, setDrafts] = state(() => new Map())
+  effect(() => {
+    if (!drafts.size) return
+    const warn = (event) => {
+      event.preventDefault()
+      event.returnValue = true
+    }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [drafts.size])
+  // Keep the review list stable even if typing restores the original value.
+  const [review, setReview] = state([])
   const timer = ref(),
     first = ref(true),
     [incoming, inbound] = state(null)
@@ -977,6 +1010,7 @@ function App() {
       after?.()
     } catch (e) {
       fail(e.message)
+      if (mobile && !modal) say('Save failed. Check the error before trying again.')
     } finally {
       block(false)
     }
@@ -1018,13 +1052,15 @@ function App() {
   const inbox = jobs.filter(
     (j) => !['Applied', 'Hidden'].includes(records[j.id]?.status) && !manualKeys.has(postingKey(j.url)),
   )
-  const all =
-    tab === 'Inbox'
-      ? inbox
-      : Object.values(records)
-          .filter((r) => r.status === tab)
-          .sort((a, b) => b.updated - a.updated)
-          .map((r) => byId.get(r.job.id) || r.job)
+  let all = inbox
+  if (tab === 'Drafts') {
+    all = review.map((job) => byId.get(job.id) || records[job.id]?.job || job)
+  } else if (tab !== 'Inbox') {
+    all = Object.values(records)
+      .filter((r) => r.status === tab)
+      .sort((a, b) => b.updated - a.updated)
+      .map((r) => byId.get(r.job.id) || r.job)
+  }
   const {
     group = 'All roles',
     mode = 'All work types',
@@ -1065,7 +1101,8 @@ function App() {
     const score = (j) => j.skills.filter((x) => set.has(x)).length
     filtered.sort((a, b) => score(b) - score(a))
   }
-  const visible = filtered.find((x) => x.id === selected) || filtered[0]
+  const selectedJob = filtered.find((x) => x.id === selected)
+  const visible = selectedJob || filtered[0]
   if (!modal) pinned.current = visible
   const j = (modal === 'editor' || modal === 'note') && pinned.current ? pinned.current : visible,
     r = j && records[j.id]
@@ -1076,6 +1113,7 @@ function App() {
     open(false)
   }
   function change(t) {
+    setReview(t === 'Drafts' ? Array.from(drafts.values(), ({ job }) => job) : [])
     go(t)
     choose('')
     search('')
@@ -1167,6 +1205,7 @@ function App() {
                   Saved: 'Saved jobs',
                   Applied: 'Applications',
                   Hidden: 'Hidden jobs',
+                  Drafts: 'Review outreach',
                 }[tab]
               }
             </h1>
@@ -1223,6 +1262,18 @@ function App() {
             </span>
             <button className="link" onClick={() => show('profile')}>
               {p.master ? 'Review résumé' : 'Import résumé'}
+            </button>
+          </div>
+        )}
+        {(drafts.size > 0 || tab === 'Drafts') && (
+          <div className="review">
+            <span>
+              {drafts.size
+                ? `${drafts.size} unsaved outreach ${drafts.size === 1 ? 'draft' : 'drafts'} in this tab. Save before closing.`
+                : 'No unsaved outreach.'}
+            </span>
+            <button className="link" onClick={() => change(tab === 'Drafts' ? 'Inbox' : 'Drafts')}>
+              {tab === 'Drafts' ? 'Back to inbox' : 'View drafts'}
             </button>
           </div>
         )}
@@ -1297,7 +1348,7 @@ function App() {
               {tab === 'Inbox' ? (
                 filter('sort', 'Sort by', ['Newest', 'Best fit'], sort)
               ) : (
-                <small>Recently updated</small>
+                <small>{tab === 'Drafts' ? 'Review list' : 'Recently updated'}</small>
               )}
             </div>
             {tab === 'Inbox' && age === 'Since review' && (
@@ -1349,6 +1400,7 @@ function App() {
                       {x.stale && <em>Recheck</em>}
                       {records[x.id]?.status === 'Saved' && <Bookmark size={15} fill="currentColor" />}
                       {records[x.id]?.draft && <em>Edited</em>}
+                      {drafts.has(x.id) && <em>Unsaved outreach</em>}
                     </div>
                   </div>
                 </button>
@@ -1372,7 +1424,7 @@ function App() {
             </div>
           </section>
           {j ? (
-            <section className={'detail ' + (mobile ? 'open' : '')} key={j.id}>
+            <section className={'detail ' + (mobile && selectedJob ? 'open' : '')} key={j.id}>
               <div className="detailTop">
                 <button className="back" onClick={() => open(false)}>
                   <X size={17} />
@@ -1394,9 +1446,13 @@ function App() {
                       disabled={busy}
                       onClick={() =>
                         r
-                          ? ((!r.draft && !r.notes && !r.outreach) ||
-                              confirm('Remove this saved job and its edits?')) &&
-                            record(j, null, () => open(false))
+                          ? ((!r.draft && !r.notes && !r.outreach && !drafts.has(j.id)) ||
+                              confirm('Remove this saved job and its edits, including unsaved outreach?')) &&
+                            record(j, null, () => {
+                              setDrafts((current) => releaseDraft(current, j.id, drafts.get(j.id)))
+                              setReview((rows) => rows.filter((job) => job.id !== j.id))
+                              open(false)
+                            })
                           : selectStatus('Saved')
                       }
                     >
@@ -1491,16 +1547,25 @@ function App() {
                       : 'No recognized skills in the listing.'}
                   </small>
                 </div>
-                <details className="outbox" key={j.id}>
+                <details
+                  className="outbox"
+                  key={tab === 'Drafts' ? 'review' : 'outreach'}
+                  open={tab === 'Drafts' || undefined}
+                >
                   <summary>
-                    Hiring contacts & outreach{' '}
+                    Hiring contacts & outreach{drafts.has(j.id) ? ' · Unsaved' : ''}
                     {verifiedContact(j.contacts).email ||
                     verifiedContact(j.contacts).person ||
                     j.contacts?.team
                       ? ' · Details found'
                       : ''}
                   </summary>
-                  <Outreach j={j} master={p.master} common={common} r={r} record={record} busy={busy} />
+                  <Outreach
+                    {...{ j, common, r, record, busy, setDrafts, choose }}
+                    master={p.master}
+                    pending={drafts.get(j.id)}
+                    saveError={!modal && mobile && selectedJob && appError}
+                  />
                 </details>
                 <h3>Role highlights</h3>
                 {j.evidence.length ? (

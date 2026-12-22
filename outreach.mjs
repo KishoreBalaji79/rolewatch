@@ -142,6 +142,16 @@ export function contacts(raw, text) {
   }
   return verifiedContact(found)
 }
+// A listing length limit can split an emoji. Repair isolated surrogates only
+// for the URL, leaving valid Unicode and the original draft unchanged.
+function linkText(value) {
+  return encodeURIComponent(value.replace(/[\uD800-\uDFFF]/gu, '\uFFFD'))
+}
+export function emailLink(address, subject, message) {
+  const to = linkText(address).replace('%40', '@')
+  return 'mailto:' + to + '?subject=' + linkText(subject.replace(/[\r\n]/g, ' ')) +
+    '&body=' + linkText(message)
+}
 export function outreach(j, master, overlap) {
   const c = verifiedContact(j.contacts),
     name = master.split('\n')[0].trim().slice(0, 60)
@@ -187,8 +197,8 @@ export function outreach(j, master, overlap) {
   const keywords = j.company + ' ' + (c.person || 'technical recruiter')
   const teamSearch =
     'https://www.linkedin.com/search/results/people/?keywords=' +
-    encodeURIComponent(j.company + ' ' + (c.team || j.group) + ' engineering manager')
+    linkText(j.company + ' ' + (c.team || j.group) + ' engineering manager')
   const search =
-    'https://www.linkedin.com/search/results/people/?keywords=' + encodeURIComponent(keywords)
+    'https://www.linkedin.com/search/results/people/?keywords=' + linkText(keywords)
   return { subject, email, note, search, teamSearch }
 }
