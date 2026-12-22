@@ -523,3 +523,157 @@ test('PDF import works in WebKit without an async iterator and joins split items
   await assert.rejects(pdfLines(page), /bad content/)
   assert.ok(released)
 })
+
+test('simulated four-day run with 101 employer boards, source failures, recovery and stale expiry', () => {
+  const ctx = harness(),
+    db = ctx.PropertiesService.getScriptProperties()
+  let clock = Date.parse('2026-12-22T20:10:00Z')
+  const step = 3600000
+  ctx.Date = class extends Date {
+    static now() {
+      return clock
+    }
+  }
+  const baseline = clock
+  const failCompany = sources[0].company
+  let requests = 0,
+    staleSeen = 0,
+    recovered = 0,
+    outages = 0,
+    largest = 0
+  const sourceByUrl = new Map(sources.map((x, i) => [x.url, i]))
+  ctx.UrlFetchApp.fetchAll = (batch) =>
+    batch.map(({ url }) => {
+      requests++
+      const k = sourceByUrl.get(url),
+        i = (clock - baseline) / step
+      assert.ok(k >= 0)
+      const fail = i === 9 || i === 55 || (k === 0 && i > 0 && i <= 50) || (k === 5 && i % 8 === 1)
+      const timestamp = new ctx.Date(baseline).toISOString()
+      const jobs = [0, 1].map((j) => {
+        const id = 10000 + k * 10 + j
+        return {
+          id,
+          isListed: true,
+          jobUrl: 'https://jobs.ashbyhq.com/board/' + id,
+          absolute_url: 'https://job-boards.greenhouse.io/example/jobs/' + id,
+          location: sources[k].type === 'ashby' ? 'Remote - USA' : { name: 'New York, NY' },
+          title: 'Full-Stack Software Engineer ' + id,
+          first_published: timestamp,
+          publishedAt: timestamp,
+          descriptionPlain:
+            '3+ years of experience with React and Java. Develop and maintain applications with TypeScript, React and AWS.',
+        }
+      })
+      return {
+        getResponseCode: () => (fail ? 503 : 200),
+        getContentText: () => JSON.stringify({ jobs }),
+      }
+    })
+  const initial = ctx.getWorkspace().p
+  ctx.saveWorkspace({ ...initial, master: resume })
+  for (let hour = 0; hour < 96; hour++) {
+    clock = baseline + hour * step
+    if (hour === 9 || hour === 55) {
+      const saved = ctx.getWorkspace().f
+      assert.throws(() => ctx.hourlyRolewatch_(), /unavailable/)
+      const { f } = ctx.getWorkspace()
+      assert.equal(f.checked, saved.checked)
+      assert.equal(f.jobs.length, saved.jobs.length)
+      assert.equal(f.lastFailure, clock)
+      assert.equal(db.getProperty('lease'), undefined)
+      outages++
+      continue
+    }
+    const result = ctx.hourlyRolewatch_()
+    const { f } = ctx.getWorkspace()
+    assert.equal(f.checked, clock)
+    assert.ok(f.history.length <= 12)
+    assert.ok(f.jobs.length >= 198)
+    assert.ok(f.jobs.every((j) => j.draft.includes('React')))
+    assert.equal(f.lastFailure, 0)
+    assert.equal(f.total, sources.length)
+    assert.ok(!result.busy)
+    assert.equal(ctx.refreshJobs().busy, true)
+    const set = f.jobs.filter((x) => x.company === failCompany)
+    if (hour > 0 && hour < 48) {
+      assert.equal(set.length, 2)
+      assert.ok(set.every((x) => x.stale && x.firstSeen === baseline))
+      staleSeen++
+    }
+    if (hour >= 48 && hour <= 50) assert.equal(set.length, 0)
+    if (hour > 50) {
+      assert.equal(set.length, 2)
+      assert.ok(set.every((x) => !x.stale))
+      recovered++
+    }
+    const props = db.getProperties()
+    assert.ok(Object.values(props).every((v) => Buffer.byteLength(v) <= 9000))
+    largest = Math.max(largest, Buffer.byteLength(JSON.stringify(props)))
+  }
+  assert.equal(outages, 2)
+  assert.equal(staleSeen, 46)
+  assert.equal(recovered, 44)
+  assert.ok(largest < 500000)
+  assert.equal(requests, 96 * sources.length)
+})
+
+test('an empty but valid board withdraws old vacancies while keeping personal notes', () => {
+  const ctx = harness()
+  ctx.hourlyRolewatch_()
+  const { p, f } = ctx.getWorkspace()
+  const entry = f.jobs[0]
+  ctx.saveWorkspace({
+    ...p,
+    records: {
+      [entry.id]: { job: entry, status: 'Applied', notes: 'Recruiter call', applied: Date.now() },
+    },
+  })
+  const store = ctx.PropertiesService.getScriptProperties()
+  store.deleteProperty('last')
+  ctx.UrlFetchApp.fetchAll = (batch) =>
+    batch.map(() => ({ getResponseCode: () => 200, getContentText: () => '{"jobs":[]}' }))
+  ctx.hourlyRolewatch_()
+  const newer = ctx.getWorkspace()
+  assert.equal(newer.f.jobs.length, 0)
+  assert.equal(newer.p.records[entry.id].notes, 'Recruiter call')
+  assert.equal(newer.p.records[entry.id].status, 'Applied')
+})
+test('a second installation reuses the same hourly trigger', () => {
+  const ctx = harness(),
+    triggers = []
+  ctx.ScriptApp.getProjectTriggers = () => triggers
+  ctx.ScriptApp.newTrigger = (name) => ({
+    timeBased() {
+      return this
+    },
+    everyHours(n) {
+      assert.equal(n, 1)
+      return this
+    },
+    create() {
+      triggers.push({ getHandlerFunction: () => name })
+    },
+  })
+  ctx.installRolewatch()
+  ctx.installRolewatch()
+  assert.equal(ctx.getWorkspace().active, true)
+  assert.equal(triggers.length, 1)
+})
+test('invalid or overlong profile updates and non-HTTPS records cannot replace valid data', () => {
+  const ctx = harness()
+  const p = ctx.getWorkspace().p
+  assert.throws(() => ctx.saveWorkspace({ ...p, master: null }), /résumé/)
+  assert.throws(() => ctx.saveWorkspace({ ...p, master: 'a'.repeat(24001) }), /24,000/)
+  assert.throws(
+    () =>
+      ctx.saveWorkspace({
+        ...p,
+        records: { example: { status: 'Saved', job: { id: 'example', url: 'http://example.org/job' } } },
+      }),
+    /Invalid job/,
+  )
+  const after = ctx.getWorkspace().p
+  assert.equal(after.v, p.v)
+  assert.equal(after.master, p.master)
+})
